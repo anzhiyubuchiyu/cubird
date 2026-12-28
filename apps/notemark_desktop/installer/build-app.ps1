@@ -4,8 +4,8 @@
     Notemark Windows 发布构建的公共步骤。
 .DESCRIPTION
     由 build-installer.ps1 与 build-boxed.ps1 点源引入，避免两条打包路径各自
-    维护一份构建逻辑。发布构建包含两步：组装单文件 Pi worker，再执行带标识符
-    混淆的 Flutter 发布构建，最后校验产物可分发。
+    维护一份构建逻辑。发布构建先组装单文件 Pi worker 与随包分发的 Pi CLI，
+    再执行带标识符混淆的 Flutter 发布构建，最后校验产物可分发。
 
     脚本必须用 PowerShell 7（pwsh）运行。中文注释与提示按 UTF-8 无 BOM 保存，
     Windows PowerShell 5.1 会按本地代码页解析这类文件，脚本连加载都做不到。
@@ -43,18 +43,34 @@ function Assert-NotemarkReleaseObfuscated {
 
 # 发布构建后校验 Pi worker 里确实带了运行资源。
 # 资源都在 SEA 体内，只看文件存在无法确认；缺任一项时对应能力会静默降级
-# （codemode 能注册但第一次调用失败，图片则全部被替换成文本提示），
+# （codemode 能注册但第一次调用失败，图片则全部被替换成文本提示，Pi CLI 缺元数据），
 # 因此这里把构建阶段的问题提前到打包时报出来。
 function Assert-NotemarkWorkerHasRuntimeAssets {
     param([Parameter(Mandatory)][string]$WorkerPath)
 
     # 资源名由 scripts/build-sea.mjs 与 scripts/sea-boot.cjs 共同约定。
     $text = Get-NotemarkBinaryText -Path $WorkerPath
-    foreach ($asset in @('worker.js', 'quickjs.wasm', 'photon_rs_bg.wasm')) {
+    foreach ($asset in @('worker.js', 'quickjs.wasm', 'photon_rs_bg.wasm', 'pi-assets.json')) {
         if (-not $text.Contains($asset)) {
             throw "Pi worker 缺少运行资源：$asset。"
         }
     }
+}
+
+function Get-ExpectedPiVersion {
+    param([Parameter(Mandatory)][string]$ReleaseDir)
+
+    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
+    $packageJsonPath = Join-Path $repoRoot 'packages\notemark_pi_worker\package.json'
+    if (-not (Test-Path -LiteralPath $packageJsonPath -PathType Leaf)) {
+        throw "找不到 Pi worker package.json：$packageJsonPath"
+    }
+    $pkg = Get-Content -LiteralPath $packageJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $version = $pkg.dependencies.'@earendil-works/pi-coding-agent'
+    if (-not $version) {
+        throw "package.json 缺少 @earendil-works/pi-coding-agent 依赖版本。"
+    }
+    return [string]$version
 }
 
 # Release 目录是整份分发的：主程序、AOT 快照与 Pi worker 缺一不可，
@@ -83,10 +99,48 @@ function Assert-NotemarkReleaseArtifacts {
             throw "缺少项目认知发布文件 $name"
         }
     }
+
+    $expectedPiVersion = Get-ExpectedPiVersion -ReleaseDir $ReleaseDir
+    $piCliDir = Join-Path $ReleaseDir 'notemark_pi_cli'
+    foreach ($name in 'pi.exe', 'pi.cmd') {
+        if (-not (Test-Path -LiteralPath (Join-Path $piCliDir $name) -PathType Leaf)) {
+            throw "发布产物缺少 Pi CLI 启动器：notemark_pi_cli\$name"
+        }
+    }
+    # CLI 运行时已合入 notemark_pi_worker.exe SEA，不得混入旧版散文件或 pi.ps1。
+    foreach ($obsolete in 'pi.ps1', 'node.exe', 'node_modules', 'pi-coding-agent', 'photon_rs_bg.wasm') {
+        if (Test-Path -LiteralPath (Join-Path $piCliDir $obsolete)) {
+            throw "发布产物包含废弃的 Pi CLI 残留：notemark_pi_cli\$obsolete"
+        }
+    }
+    $tempAgentDir = Join-Path ([System.IO.Path]::GetTempPath()) ("nm-pi-check-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+    $previousAgentDir = $env:PI_CODING_AGENT_DIR
+    New-Item -ItemType Directory -Force -Path $tempAgentDir | Out-Null
+    try {
+        $env:PI_CODING_AGENT_DIR = $tempAgentDir
+        $piCliVersion = (& (Join-Path $piCliDir 'pi.exe') --version 2>$null | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $piCliVersion -ne $expectedPiVersion) {
+            throw "Pi CLI 版本校验失败：期望 $expectedPiVersion，实际 '$piCliVersion'（退出码 $LASTEXITCODE）。"
+        }
+        $piCmdVersion = (& cmd.exe /d /c "`"$(Join-Path $piCliDir 'pi.cmd')`" --version" 2>$null | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $piCmdVersion -ne $expectedPiVersion) {
+            throw "pi.cmd 版本校验失败：期望 $expectedPiVersion，实际 '$piCmdVersion'（退出码 $LASTEXITCODE）。"
+        }
+    }
+    finally {
+        if ($null -eq $previousAgentDir) {
+            Remove-Item Env:PI_CODING_AGENT_DIR -ErrorAction SilentlyContinue
+        }
+        else {
+            $env:PI_CODING_AGENT_DIR = $previousAgentDir
+        }
+        Remove-Item -LiteralPath $tempAgentDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
     # 两种打包方式都会递归收集发布目录，不能混入增量构建遗留的辅助程序。
     $helpers = Get-ChildItem -LiteralPath $ReleaseDir -Directory -Force -Filter 'notemark_*'
     foreach ($helper in $helpers) {
-        if ($helper.Name -notin 'notemark_pi_worker', 'notemark_codebase') {
+        if ($helper.Name -notin 'notemark_pi_worker', 'notemark_codebase', 'notemark_pi_cli') {
             throw "发布目录存在未登记的辅助程序目录 $($helper.Name)，请先核对 Release 目录。"
         }
     }
@@ -111,6 +165,23 @@ function Invoke-NotemarkReleaseBuild {
         & $nodeRuntime scripts\build-sea.mjs $workerExe --node $nodeRuntime
         if ($LASTEXITCODE -ne 0) {
             throw "Pi worker 单文件打包失败（退出码 $LASTEXITCODE）。"
+        }
+    }
+    finally {
+        Pop-Location
+    }
+
+    Write-BuildStep '打包 Pi CLI 启动器'
+    $piCliDir = Join-Path $RepoRoot 'packages\notemark_pi_worker\dist\notemark_pi_cli'
+    $releasePiCliDir = Join-Path $AppRoot 'build\windows\x64\runner\Release\notemark_pi_cli'
+    if (Test-Path -LiteralPath $releasePiCliDir) {
+        Remove-Item -LiteralPath $releasePiCliDir -Recurse -Force
+    }
+    Push-Location (Join-Path $RepoRoot 'packages\notemark_pi_worker')
+    try {
+        & $nodeRuntime scripts\build-pi-cli.mjs $piCliDir --worker $workerExe
+        if ($LASTEXITCODE -ne 0) {
+            throw "Pi CLI 打包失败（退出码 $LASTEXITCODE）。"
         }
     }
     finally {

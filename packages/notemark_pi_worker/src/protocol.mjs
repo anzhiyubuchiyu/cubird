@@ -7,7 +7,7 @@ export function encodeFrame(frame) {
 export function decodeFrame(line) {
   const value = JSON.parse(line);
   if (!value || value.version !== PROTOCOL_VERSION || typeof value.type !== 'string') {
-    throw new Error('Invalid Notemark Pi IPC frame');
+    throw new Error('Invalid Cubird Pi IPC frame');
   }
   return value;
 }

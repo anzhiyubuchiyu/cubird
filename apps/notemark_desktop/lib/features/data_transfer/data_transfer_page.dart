@@ -120,7 +120,7 @@ class _DataTransferPageState extends ConsumerState<DataTransferPage> {
               children: <Widget>[
                 Text('导入内容', style: Theme.of(context).textTheme.titleMedium),
                 const Text(
-                  '支持 MD、TXT、ZIP 和 Notemark JSONL。ZIP 可包含正文与本地附件，JSONL 传输内容、待办、标签和关联，不传输应用连接配置。',
+                  '支持 MD、TXT、ZIP 和 Cubird JSONL。ZIP 可包含正文与本地附件，JSONL 传输内容、待办、标签和关联，不传输应用连接配置。',
                 ),
                 const SizedBox(height: 12),
                 FilledButton.icon(
@@ -404,7 +404,7 @@ class _DataTransferPageState extends ConsumerState<DataTransferPage> {
 
   Future<void> _portable(bool zip) async {
     final location = await getSaveLocation(
-      suggestedName: 'notemark-portable.${zip ? 'zip' : 'jsonl'}',
+      suggestedName: 'cubird-portable.${zip ? 'zip' : 'jsonl'}',
     );
     if (location == null) return;
     await _run(() async {
@@ -490,7 +490,7 @@ class _DataTransferPageState extends ConsumerState<DataTransferPage> {
   Future<void> _backup() async {
     final location = await getSaveLocation(
       suggestedName:
-          'notemark-backup-${DateTime.now().toIso8601String().substring(0, 10)}.zip',
+          'cubird-backup-${DateTime.now().toIso8601String().substring(0, 10)}.zip',
     );
     if (location == null) return;
     await _run(() async {
@@ -502,7 +502,7 @@ class _DataTransferPageState extends ConsumerState<DataTransferPage> {
   Future<void> _restore() async {
     final file = await openFile(
       acceptedTypeGroups: <XTypeGroup>[
-        const XTypeGroup(label: 'Notemark 空间备份', extensions: <String>['zip']),
+        const XTypeGroup(label: 'Cubird 空间备份', extensions: <String>['zip']),
       ],
     );
     if (file == null || !mounted) return;

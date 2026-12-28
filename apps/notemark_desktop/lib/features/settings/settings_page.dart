@@ -165,7 +165,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           Row(
             children: <Widget>[
               Text(
-                'Notemark 桌面版 · 纯本地运行，不依赖自有服务端。',
+                'Cubird 桌面版 · 纯本地运行，不依赖自有服务端。',
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),

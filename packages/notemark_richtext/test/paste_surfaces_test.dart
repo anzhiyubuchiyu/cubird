@@ -249,7 +249,7 @@ void main() {
           const TextSelection.collapsed(offset: 4),
           reason: '本地光标落在插入文本之后',
         );
-        expect(controller.document.blocks.length, 2, reason: '不额外长出块');
+        expect(controller.document.blocks.length, 3, reason: '不额外长出块');
       });
 
       testWidgets('${block.type.name}：右键菜单粘贴落在本地光标处', (
@@ -306,7 +306,7 @@ void main() {
         const TextSelection.collapsed(offset: 5),
         reason: '单元格光标落在插入文本之后',
       );
-      expect(controller.document.blocks.length, 1, reason: '粘贴不额外长出段落块');
+      expect(controller.document.blocks.length, 2, reason: '粘贴不额外长出段落块');
     });
 
     testWidgets('右键菜单粘贴落在单元格本地光标处', (WidgetTester tester) async {
@@ -346,7 +346,7 @@ void main() {
       await tester.pumpAndSettle();
       await _ctrlV(tester);
 
-      expect(controller.document.blocks.length, 1);
+      expect(controller.document.blocks.length, 2);
       expect(controller.document.blockAt(0).plainText, 'alZZZta');
     });
 
@@ -367,7 +367,7 @@ void main() {
       await tester.pumpAndSettle();
       await _menuPaste(tester, field);
 
-      expect(controller.document.blocks.length, 1);
+      expect(controller.document.blocks.length, 2);
       expect(controller.document.blockAt(0).plainText, 'alZZZta');
     });
   });
@@ -427,7 +427,7 @@ void main() {
       await _ctrlV(tester);
 
       expect(controller.document.blocks.items.first.plainText, 'code富文本');
-      expect(controller.document.blocks.length, 2, reason: 'HTML 不在代码块里长出块结构');
+      expect(controller.document.blocks.length, 3, reason: 'HTML 不在代码块里长出块结构');
     });
 
     testWidgets('表格单元格内的 HTML 粘贴按纯文本落在本地光标处', (WidgetTester tester) async {

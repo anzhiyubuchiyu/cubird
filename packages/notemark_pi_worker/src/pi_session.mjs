@@ -1,5 +1,5 @@
 /**
- * Pi 公开接口与 NoteMark 运行策略的边界。每个会话拥有独立的工具注册与权限状态。
+ * Pi 公开接口与 Cubird 运行策略的边界。每个会话拥有独立的工具注册与权限状态。
  */
 import { isDeepStrictEqual } from 'node:util';
 import { collapseSystemMessages, validateToolArguments } from '@earendil-works/pi-ai';

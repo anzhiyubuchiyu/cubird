@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="windows-1252"?>
 <>
   <InputFile>C:\Users\Administrator\Desktop\Test\unknown-name3\apps\notemark_desktop\build\windows\x64\runner\Release\notemark_desktop.exe</InputFile>
-  <OutputFile>C:\Users\Administrator\Desktop\Test\unknown-name3\apps\notemark_desktop\dist\Notemark-boxed.exe</OutputFile>
+  <OutputFile>C:\Users\Administrator\Desktop\Test\unknown-name3\apps\notemark_desktop\dist\Cubird-boxed.exe</OutputFile>
   <Files>
     <Enabled>True</Enabled>
     <DeleteExtractedOnExit>True</DeleteExtractedOnExit>

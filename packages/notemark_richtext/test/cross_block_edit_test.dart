@@ -61,7 +61,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pump();
 
-    expect(controller.document.blocks.length, 1, reason: '选中两行的整段内容都要删除');
+    expect(controller.document.blocks.length, 2, reason: '删除后保留正文块与末尾空段落');
     expect(controller.document.plainText, '第二行', reason: '起点之前的内容保留，终点之后的块并入');
     expect(controller.selection.caret.blockIndex, 0);
     expect(controller.selection.caret.offset, 0);
@@ -80,7 +80,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.delete);
     await tester.pump();
 
-    expect(controller.document.blocks.length, 1);
+    expect(controller.document.blocks.length, 2);
     expect(controller.document.plainText, '第二行');
   });
 
@@ -97,7 +97,7 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), '第二行改');
     await tester.pump();
 
-    expect(controller.document.blocks.length, 1, reason: '选区被替换后只应留下起始块');
+    expect(controller.document.blocks.length, 2, reason: '替换后只应留下起始块与末尾空段落');
     expect(controller.document.plainText, '改第二行');
   });
 }

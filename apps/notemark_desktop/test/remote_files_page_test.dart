@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -118,7 +119,8 @@ class _MemoryTrustStore implements RemoteTrustStore {
 }
 
 /// 假远端：目录内容与云端一致地按路径查询，并记录上传下载调用。
-class _FakeClient implements RemoteFileClient {
+class _FakeClient
+    implements RemoteFileClient, RemoteFileHealth, RemoteTransportWatcher {
   _FakeClient({Map<String, List<RemoteEntry>>? tree})
     : tree =
           tree ??
@@ -152,6 +154,28 @@ class _FakeClient implements RemoteFileClient {
 
   /// 设置后 list/upload 等方法抛出这条错误，用于验证失败文案。
   RemoteFileException? failure;
+
+  /// 健康探测的失败原因；为空表示链路正常。
+  RemoteFileException? healthFailure;
+
+  /// 健康探测次数，用来验证周期检测是否发生。
+  int healthChecks = 0;
+
+  final Completer<void> _closed = Completer<void>();
+
+  /// 模拟远端主动关闭传输层。
+  void markTransportClosed() {
+    if (!_closed.isCompleted) _closed.complete();
+  }
+
+  @override
+  Future<void> checkHealth() async {
+    healthChecks += 1;
+    if (healthFailure != null) throw healthFailure!;
+  }
+
+  @override
+  Future<void> get done => _closed.future;
 
   @override
   String get homePath => home;
@@ -203,7 +227,10 @@ class _FakeClient implements RemoteFileClient {
   }
 
   @override
-  Future<void> close() async => closed = true;
+  Future<void> close() async {
+    closed = true;
+    markTransportClosed();
+  }
 }
 
 void main() {
@@ -572,6 +599,140 @@ void main() {
 
     expect(client.closed, isTrue);
     expect(find.text('还没有连接远程主机'), findsOneWidget);
+  });
+
+  testWidgets('健康检测发现掉线后主动重连并保留当前目录', (WidgetTester tester) async {
+    final second = _FakeClient();
+    int creations = 0;
+    await pumpPage(
+      tester,
+      factory: (RemoteConnectRequest request) async {
+        requests.add(request);
+        creations += 1;
+        return creations == 1 ? client : second;
+      },
+    );
+    await connectSaved(tester);
+
+    // 先进入子目录，验证重连后仍回到用户原来的位置。
+    await tester.tap(find.text('docs'));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(find.text('docs'));
+    await tester.pump();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('report.pdf'), findsOneWidget);
+
+    // 周期探测失败：不需要用户点击任何操作，界面立即进入自动重连。
+    client.healthFailure = const RemoteFileException('链路已断开。');
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump();
+    expect(find.text('连接已断开，正在自动重连'), findsOneWidget);
+    expect(find.textContaining('正在重新连接'), findsWidgets);
+
+    // 第一次退避 2 秒后用新客户端重连成功。
+    await tester.pump(const Duration(seconds: 2));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(creations, 2);
+    expect(client.closed, isTrue);
+    expect(find.text('连接已断开，正在自动重连'), findsNothing);
+    expect(find.text('已连接'), findsWidgets);
+    expect(find.text('report.pdf'), findsOneWidget);
+    expect(find.text('notes.md'), findsNothing);
+  });
+
+  testWidgets('传输层关闭立即进入重连，不等下一次健康探测', (WidgetTester tester) async {
+    final second = _FakeClient();
+    int creations = 0;
+    await pumpPage(
+      tester,
+      factory: (RemoteConnectRequest request) async {
+        requests.add(request);
+        creations += 1;
+        return creations == 1 ? client : second;
+      },
+    );
+    await connectSaved(tester);
+    expect(find.text('已连接'), findsWidgets);
+
+    // 模拟远端主动断开：传输层通知应先于周期探测触发界面更新。
+    client.markTransportClosed();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    });
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('连接已断开，正在自动重连'), findsOneWidget);
+    expect(client.healthChecks, 0, reason: '立即响应不依赖周期探测');
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(creations, 2);
+    expect(find.text('已连接'), findsWidgets);
+  });
+
+  testWidgets('自动重连用尽后停在已断开状态并可手动重新连接', (WidgetTester tester) async {
+    final second = _FakeClient();
+    int creations = 0;
+    bool failReconnect = false;
+    await pumpPage(
+      tester,
+      factory: (RemoteConnectRequest request) async {
+        requests.add(request);
+        creations += 1;
+        if (failReconnect && creations > 1) {
+          throw const RemoteFileException('无法连接远端主机。');
+        }
+        return creations == 1 ? client : second;
+      },
+    );
+    await connectSaved(tester);
+
+    client.healthFailure = const RemoteFileException('链路已断开。');
+    failReconnect = true;
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump();
+
+    // 依次经过 2、4、8、16、30 秒的退避：5 次失败后停止自动重连。
+    for (final int seconds in <int>[2, 4, 8, 16, 30]) {
+      await tester.pump(Duration(seconds: seconds));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      });
+      await tester.pump();
+    }
+    expect(find.text('连接已断开'), findsWidgets);
+    expect(
+      find.byKey(const ValueKey<String>('remote-link-reconnect')),
+      findsOneWidget,
+    );
+
+    // 手动重连走完整请求流程，成功后恢复会话。
+    failReconnect = false;
+    await tester.tap(
+      find.byKey(const ValueKey<String>('remote-link-reconnect')),
+    );
+    await tester.pump();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('已连接'), findsWidgets);
+    expect(find.text('docs'), findsOneWidget);
   });
 
   testWidgets('SMB 选择器要求填写共享名称并隐藏口令框', (WidgetTester tester) async {

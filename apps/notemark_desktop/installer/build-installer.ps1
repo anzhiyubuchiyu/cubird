@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    构建 Notemark Windows 安装包。
+    构建 Cubird Windows 安装包。
 .DESCRIPTION
     从 pubspec.yaml 读取版本号，执行带标识符混淆的 flutter 发布构建，
     再用 Inno Setup 的 ISCC 把 Release 目录编译成单文件安装包。
@@ -102,7 +102,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "ISCC 编译失败（退出码 $LASTEXITCODE）。"
 }
 
-$setupPath = Join-Path $DistDir "Notemark-$Version-setup.exe"
+$setupPath = Join-Path $DistDir "Cubird-$Version-setup.exe"
 if (-not (Test-Path $setupPath)) {
     throw "未找到安装包：$setupPath"
 }

@@ -232,25 +232,48 @@ typedef RemoteFileClientFactory = Future<RemoteFileClient> Function(
 );
 
 /// 连接成功后打开会话：建连并读出首个目录。
+///
+/// [initialPath] 用于掉线重连时回到用户原本浏览的目录；目录已不可读时
+/// 回退到协议默认目录，避免一次断线把会话打回起点。[history] 原样带回，
+/// 重连后「返回」仍能按原浏览路径退栈。
 Future<RemoteSession> openRemoteSession(
   RemoteFileClientFactory factory,
   String sessionId,
-  RemoteConnectRequest request,
-) async {
+  RemoteConnectRequest request, {
+  String? initialPath,
+  List<String> history = const <String>[],
+}) async {
   final RemoteFileClient client = await factory(request);
+  final String home = client.homePath;
+  final String target = initialPath == null || initialPath.isEmpty
+      ? home
+      : initialPath;
   RemoteSession session = RemoteSession(
     id: sessionId,
     connection: request.connection,
     client: client,
-    path: client.homePath,
+    path: target,
     entries: const <RemoteEntry>[],
     loading: true,
+    history: history,
   );
   try {
-    final List<RemoteEntry> entries = await client.list(session.path);
+    final List<RemoteEntry> entries = await client.list(target);
     session = session.copyWith(entries: entries, loading: false);
   } catch (error) {
-    // 家目录读不出来也要保留会话：用户可以手动上溯到可访问的目录。
+    if (target != home) {
+      try {
+        final List<RemoteEntry> entries = await client.list(home);
+        session = session.copyWith(
+          path: home,
+          entries: entries,
+          loading: false,
+        );
+        return session;
+      } catch (_) {
+        // 家目录也读不出来时保留会话：用户可以手动上溯到可访问的目录。
+      }
+    }
     session = session.copyWith(loading: false);
   }
   return session;

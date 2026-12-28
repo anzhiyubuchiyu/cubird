@@ -1375,6 +1375,17 @@ void main() {
       final highlight =
           AppSelectionStyle.cellBackground(tester.element(text)).toARGB32() &
           0xFFFFFF;
+      // 混合色经光栅化（预乘 alpha）后可能与 toARGB32 差一两阶，逐通道给
+      // 小容差，避免把数值舍入误当成「高亮缺失」。
+      bool nearHighlight(int rgb) {
+        for (final int shift in <int>[16, 8, 0]) {
+          final int a = (rgb >> shift) & 0xFF;
+          final int b = (highlight >> shift) & 0xFF;
+          if ((a - b).abs() > 2) return false;
+        }
+        return true;
+      }
+
       Future<List<bool>?> painted() => tester.runAsync(() async {
         final image = await boundary.toImage();
         final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
@@ -1383,7 +1394,9 @@ void main() {
         final y = (origin.dy + space.dy).floor();
         return [
           for (final x in [origin.dx + space.dx, origin.dx - 5])
-            (data!.getUint32(4 * (y * width + x.floor())) >> 8) == highlight,
+            nearHighlight(
+              (data!.getUint32(4 * (y * width + x.floor())) >> 8) & 0xFFFFFF,
+            ),
         ];
       });
 

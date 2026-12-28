@@ -110,6 +110,8 @@ class _RemoteFilesNavigationPaneState
     return RemoteFilesSessionList(
       active: workspace.session?.connection,
       connecting: workspace.connecting,
+      link: workspace.link,
+      reconnectAttempt: workspace.reconnectAttempt,
       savedConnections: connections,
       newConnectionAnchor: _newConnectionAnchor,
       onNew: _newConnection,
@@ -130,6 +132,8 @@ class RemoteFilesSessionList extends StatefulWidget {
     super.key,
     required this.active,
     required this.connecting,
+    required this.link,
+    required this.reconnectAttempt,
     required this.savedConnections,
     required this.newConnectionAnchor,
     required this.onNew,
@@ -140,6 +144,8 @@ class RemoteFilesSessionList extends StatefulWidget {
 
   final RemoteConnection? active;
   final bool connecting;
+  final RemoteLinkState link;
+  final int reconnectAttempt;
   final List<RemoteConnection> savedConnections;
   final GlobalKey newConnectionAnchor;
   final VoidCallback onNew;
@@ -275,25 +281,37 @@ class _RemoteFilesSessionListState extends State<RemoteFilesSessionList> {
         _ActiveConnectionRow(
           connection: connection,
           connecting: widget.connecting,
+          link: widget.link,
+          reconnectAttempt: widget.reconnectAttempt,
         ),
     ];
   }
 }
 
-/// 当前已打开的远端连接：只读展示名称与协议摘要，连接中显示进度。
+/// 当前已打开的远端连接：只读展示名称、协议摘要与链路状态。
 class _ActiveConnectionRow extends StatelessWidget {
   const _ActiveConnectionRow({
     required this.connection,
     required this.connecting,
+    required this.link,
+    required this.reconnectAttempt,
   });
 
   final RemoteConnection connection;
   final bool connecting;
+  final RemoteLinkState link;
+  final int reconnectAttempt;
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
+    final String subtitle = switch (link) {
+      RemoteLinkState.connected => connecting ? '正在连接…' : connection.summary,
+      RemoteLinkState.reconnecting =>
+        reconnectAttempt > 0 ? '正在重新连接 · 第 $reconnectAttempt 次' : '正在重新连接…',
+      RemoteLinkState.interrupted => '连接已断开',
+    };
     return Container(
       margin: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm,
@@ -343,18 +361,20 @@ class _ActiveConnectionRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 1),
                 Text(
-                  connecting ? '正在连接…' : connection.summary,
+                  subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
+                    color: link == RemoteLinkState.interrupted
+                        ? scheme.error
+                        : scheme.onSurfaceVariant,
                   ),
                 ),
               ],
             ),
           ),
           const SizedBox(width: AppSpacing.xs),
-          if (connecting)
+          if (connecting || link == RemoteLinkState.reconnecting)
             const SizedBox(
               width: 14,
               height: 14,
@@ -362,10 +382,14 @@ class _ActiveConnectionRow extends StatelessWidget {
             )
           else
             Tooltip(
-              message: '已连接',
-              child: IconTheme(
-                data: IconThemeData(size: 13, color: scheme.onSurfaceVariant),
-                child: const LucideIcon('shield-check'),
+              message: link == RemoteLinkState.interrupted ? '连接已断开' : '已连接',
+              child: NotemarkStatusDot(
+                color: link == RemoteLinkState.interrupted
+                    ? scheme.error
+                    : (theme.brightness == Brightness.light
+                          ? AppPalette.lightSuccess
+                          : AppPalette.darkSuccess),
+                size: 8,
               ),
             ),
         ],

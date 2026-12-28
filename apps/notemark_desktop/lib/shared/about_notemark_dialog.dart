@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:notemark_design_system/notemark_design_system.dart';
 
-/// 展示「关于 Notemark」：应用名称、版本与产品定位。
+/// 展示「关于 Cubird」：应用名称、版本与产品定位。
 Future<void> showAboutNotemarkDialog(
   BuildContext context, {
   required String version,
@@ -13,7 +13,7 @@ Future<void> showAboutNotemarkDialog(
         children: <Widget>[
           Icon(Icons.edit_note, size: 28),
           SizedBox(width: 10),
-          Text('Notemark'),
+          Text('Cubird'),
         ],
       ),
       content: NotemarkScrollbar(

@@ -17,7 +17,7 @@ void main() {
     controller.applyTextEdit('b1', '\n我', caretOffset: 1);
 
     final List<BlockNode> blocks = controller.document.blocks.items;
-    expect(blocks, hasLength(2), reason: '应插入一个空行块');
+    expect(blocks, hasLength(3), reason: '应插入一个空行块，并在末尾保留空段落');
     expect(blocks[0].plainText, '', reason: '新空行在上');
     expect(blocks[1].plainText, '我', reason: '原文完整保留在下');
     expect(controller.selection.caret.blockIndex, 0, reason: '光标停在新插入的空行');
@@ -36,7 +36,7 @@ void main() {
     controller.applyTextEdit('b1', '你\n好', caretOffset: 1);
 
     final List<BlockNode> blocks = controller.document.blocks.items;
-    expect(blocks, hasLength(2));
+    expect(blocks, hasLength(3));
     expect(blocks[0].plainText, '你');
     expect(blocks[1].plainText, '好');
     expect(controller.selection.caret.blockIndex, 1);

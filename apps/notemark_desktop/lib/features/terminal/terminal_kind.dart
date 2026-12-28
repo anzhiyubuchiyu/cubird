@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:notemark_ai/notemark_ai.dart';
+
 import 'terminal_pty.dart';
 
 /// 可新建的终端类型。
@@ -117,25 +119,28 @@ abstract final class TerminalLauncher {
     final String? directory = workingDirectory?.trim().isNotEmpty == true
         ? workingDirectory
         : _defaultWorkingDirectory();
+    final Map<String, String> environment = <String, String>{
+      'TERM': 'xterm-256color',
+      'COLORTERM': 'truecolor',
+      if (disableGitPager) 'GIT_PAGER': 'cat',
+      if (disableGitPager && kind == TerminalKind.wsl)
+        'WSLENV': [
+          ...?Platform.environment['WSLENV']
+              ?.split(':')
+              .where(
+                (entry) =>
+                    entry.isNotEmpty && entry.split('/').first != 'GIT_PAGER',
+              ),
+          'GIT_PAGER',
+        ].join(':'),
+    };
     return TerminalLaunchSpec(
       executable: executable,
       arguments: arguments,
       workingDirectory: directory,
-      environment: <String, String>{
-        'TERM': 'xterm-256color',
-        'COLORTERM': 'truecolor',
-        if (disableGitPager) 'GIT_PAGER': 'cat',
-        if (disableGitPager && kind == TerminalKind.wsl)
-          'WSLENV': [
-            ...?Platform.environment['WSLENV']
-                ?.split(':')
-                .where(
-                  (entry) =>
-                      entry.isNotEmpty && entry.split('/').first != 'GIT_PAGER',
-                ),
-            'GIT_PAGER',
-          ].join(':'),
-      },
+      environment: kind == TerminalKind.wsl || kind == TerminalKind.ssh
+          ? environment
+          : withBundledPiCliPath(environment),
     );
   }
 

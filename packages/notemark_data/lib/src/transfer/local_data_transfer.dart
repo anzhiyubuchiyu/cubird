@@ -117,7 +117,7 @@ class LocalDataTransfer {
       }
       records.add((table: table!, row: row));
     }
-    if (!header) throw const FormatException('缺少 Notemark 便携数据格式头。');
+    if (!header) throw const FormatException('缺少 Cubird 便携数据格式头。');
     return records;
   }
 
@@ -566,7 +566,7 @@ class LocalDataTransfer {
     }
     final entries = readSafeZip(bytes);
     final manifestBytes = entries['notemark-backup.json'];
-    if (manifestBytes == null) throw const FormatException('不是 Notemark 空间备份。');
+    if (manifestBytes == null) throw const FormatException('不是 Cubird 空间备份。');
     final manifest =
         jsonDecode(utf8.decode(manifestBytes)) as Map<String, dynamic>;
     if (manifest['version'] != 1) throw const FormatException('不支持的备份版本。');

@@ -6,10 +6,15 @@ import 'package:notemark_richtext/notemark_richtext.dart';
 /// 换行与回车的输入管线：换行按块类型落到正确的块边界，
 /// 光标与焦点停在用户正在写的那一行，既有内容不被搬走。
 void main() {
-  String show(NotemarkRichTextController controller) => controller
-      .document
-      .blocks
-      .items
+  /// 正文块不含固定在末尾的空白行。
+  List<BlockNode> contentBlocks(NotemarkRichTextController controller) {
+    final List<BlockNode> items = controller.document.blocks.items;
+    return items.isNotEmpty && RichTextDocument.isTrailingBlankParagraph(items.last)
+        ? items.sublist(0, items.length - 1)
+        : items;
+  }
+
+  String show(NotemarkRichTextController controller) => contentBlocks(controller)
       .map(
         (BlockNode block) =>
             '${block.type.name}:{${block.plainText.replaceAll("\n", "⏎")}}',
@@ -148,12 +153,15 @@ void main() {
       expect(controller.selection.caret.offset, 0);
     });
 
-    test('只有空行的文档上回车把光标移到新行', () {
+    test('只有空行的文档上回车仍保留一个空行', () {
       final controller = make(<BlockNode>[TextBlockNode(id: 'b0')]);
+      expect(controller.document.blocks.length, 1);
       type(controller, 'b0', '\n', 1);
 
-      expect(show(controller), 'paragraph:{} | paragraph:{}');
-      expect(controller.selection.caret.blockIndex, 1);
+      // 末尾空行是固定保留的最后一行：单空行再回车不会叠出第二行。
+      expect(controller.document.blocks.length, 1);
+      expect(controller.document.blockAt(0).plainText, isEmpty);
+      expect(controller.selection.caret.blockIndex, 0);
     });
 
     test('空行上连续两次回车逐行下移光标', () {
@@ -173,7 +181,7 @@ void main() {
     test('多行换行只占一次撤销', () {
       final controller = make(<BlockNode>[text('b0', '原文')]);
       type(controller, 'b0', '原文\nA\nB', 5);
-      expect(controller.document.blocks.length, 3);
+      expect(contentBlocks(controller).length, 3);
 
       expect(controller.undo(), isTrue);
       expect(show(controller), 'paragraph:{原文}');
@@ -190,7 +198,11 @@ void main() {
       controller.setCaret(1, 0);
       controller.enter();
 
-      expect(show(controller), 'bulletedList:{项目} | paragraph:{}');
+      // 空列表项退出列表成为正文段落；它同时就是末尾保留的空行。
+      expect(controller.document.blocks.length, 2);
+      expect(controller.document.blockAt(0).type, BlockType.bulletedList);
+      expect(controller.document.blockAt(1).type, BlockType.paragraph);
+      expect(controller.document.blockAt(1).plainText, isEmpty);
       expect(controller.selection.caret.blockIndex, 1);
     });
 

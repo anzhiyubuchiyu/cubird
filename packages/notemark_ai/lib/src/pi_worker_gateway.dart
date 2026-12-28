@@ -13,6 +13,7 @@ import 'command_tool_status.dart';
 import 'gateway.dart';
 import 'models.dart';
 import 'permission.dart';
+import 'pi_cli_environment.dart';
 import 'pi_runtime_options.dart';
 import 'providers.dart';
 import 'skill_catalog.dart';
@@ -364,15 +365,17 @@ class PiWorkerGateway
   /// 直接执行即可。只有找到源码脚本时才回退到“宿主 Node + worker.mjs”，
   /// 这是开发态与测试的路径。
   Future<Process> _startWorkerProcess() async {
+    final Map<String, String> environment = withBundledPiCliPath();
     if (nodeExecutable != null || workerScript != null) {
       final script = workerScript ?? _findScript();
       if (script == null) {
-        throw const AssistantChatException('找不到 Notemark Pi worker。');
+        throw const AssistantChatException('找不到 Cubird Pi worker。');
       }
       return Process.start(
         _nodeFor(script),
         [File(script).absolute.path],
         workingDirectory: workingDirectory,
+        environment: environment,
         runInShell: false,
       );
     }
@@ -383,18 +386,20 @@ class PiWorkerGateway
         executable,
         const <String>[],
         workingDirectory: workingDirectory,
+        environment: environment,
         runInShell: false,
       );
     }
 
     final script = _findScript();
     if (script == null) {
-      throw const AssistantChatException('找不到 Notemark Pi worker。');
+      throw const AssistantChatException('找不到 Cubird Pi worker。');
     }
     return Process.start(
       _nodeFor(script),
       [File(script).absolute.path],
       workingDirectory: workingDirectory,
+      environment: environment,
       runInShell: false,
     );
   }
@@ -440,7 +445,7 @@ class PiWorkerGateway
       rethrow;
     } on Object {
       throw const AssistantChatException(
-        '无法启动 Notemark Pi worker，请检查随程序发布的运行时。',
+        '无法启动 Cubird Pi worker，请检查随程序发布的运行时。',
       );
     }
     _process = process;

@@ -1,5 +1,5 @@
 /**
- * Notemark Pi 运行时使用的模型与凭据装配。
+ * Cubird Pi 运行时使用的模型与凭据装配。
  *
  * 模型与鉴权统一交给 Pi 的 ModelRuntime 与 pi-ai provider；凭据每次请求都通过宿主回调解析，
  * 因此动态 key 立即生效，worker 不落盘任何凭据。
@@ -104,7 +104,7 @@ export class SessionModelRuntime {
         : {}),
     };
     runtime.registerProvider(providerId, {
-      name: config.providerName || 'Notemark',
+      name: config.providerName || 'Cubird',
       baseUrl,
       api,
       models: [model],

@@ -60,7 +60,7 @@ class _NotemarkAppState extends ConsumerState<NotemarkApp> {
       _darkTheme = NotemarkTheme.dark(fontFamily: fontFamily, profile: profile);
     }
     return MaterialApp.router(
-      title: 'Notemark',
+      title: 'Cubird',
       debugShowCheckedModeBanner: false,
       // 桌面端默认会为每个纵向滚动视图自动加一层滚动条，与显式
       // NotemarkScrollbar 叠加后出现两条拇指；应用根统一关闭自动滚动条。

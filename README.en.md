@@ -165,10 +165,10 @@ $env:NOTEMARK_AI_DATA_ROOT = "D:\CubirdAiConfig"
 Release builds bundle both the single-file **Pi worker** (Node runtime, worker bundle, `quickjs.wasm`, `photon_rs_bg.wasm`) and **Codebase Memory MCP v0.12.1** (CMake verifies SHA-256 and extracts into `notemark_codebase\`). `notemark_desktop.exe` **cannot be distributed on its own**.
 
 ```powershell
-# Build and generate installer -> apps\notemark_desktop\dist\Notemark-<version>-setup.exe
+# Build and generate installer -> apps\notemark_desktop\dist\Cubird-<version>-setup.exe
 apps\notemark_desktop\installer\build-installer.cmd
 
-# Build and pack as single-file executable -> apps\notemark_desktop\dist\Notemark-<version>-boxed.exe
+# Build and pack as single-file executable -> apps\notemark_desktop\dist\Cubird-<version>-boxed.exe
 apps\notemark_desktop\installer\build-boxed.cmd
 ```
 
@@ -193,7 +193,7 @@ apps\notemark_desktop\installer\build-boxed.cmd
    - `build-installer.cmd -IsccPath "<path to ISCC.exe>"`: override the Inno Setup compiler path.
    - `build-boxed.cmd -SkipBuild [-ReleaseDir "<dir>"]`: repackage an existing Release directory (powered by Enigma Virtual Box, freeware; `-ReleaseDir` is invalid when running a full build).
 5. **Install & distribution notes**:
-   - The installer targets `%LOCALAPPDATA%\Programs\Notemark` per user without admin rights. Uninstall preserves `%APPDATA%\Notemark` and `%APPDATA%\com.notemark` by default (with an explicit checkbox to remove them).
+   - The installer targets `%LOCALAPPDATA%\Programs\Cubird` per user without admin rights. Uninstall preserves `%APPDATA%\Notemark` and `%APPDATA%\com.notemark` by default (with an explicit checkbox to remove them).
    - Release artifacts are unsigned; production distribution requires a code-signing certificate (sign the boxed executable after packing). Review Inno Setup 6.5+ commercial licensing before commercial redistribution.
    - Do not pack `flutter_windows.dll` with UPX; `data\app.so` is ELF and relies on Dart obfuscation. Enigma Virtual Box is packaging, not encryption.
 

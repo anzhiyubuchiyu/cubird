@@ -1110,7 +1110,6 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final List<int> visibleBlocks = _visibleEditorBlocks();
-    final bool trailingBlankRow = _needsTrailingBlankRow(visibleBlocks);
     // 整棵编辑树统一选区色：输入框原生选区与跨块叠加层用同一个不透明
     // 选区实色，重叠处不会叠加出深浅，行内代码与高亮标记的底色也只会被
     // 这一层盖住，看起来是同一种选中色。
@@ -1243,29 +1242,11 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
                                                 for (final int blockIndex
                                                     in visibleBlocks)
                                                   'rich-editor-item-${widget.controller.document.blockAt(blockIndex).id}',
-                                                if (trailingBlankRow)
-                                                  'rich-editor-trailing',
                                               ];
                                           final double totalExtent =
                                               _commitExtent(itemKeys);
 
                                           Widget buildItem(int index) {
-                                            if (index >=
-                                                visibleBlocks.length) {
-                                              return _MeasuredItem(
-                                                key: const ValueKey<String>(
-                                                  'rich-editor-trailing',
-                                                ),
-                                                onMeasured: (double extent) =>
-                                                    _recordEditorExtent(
-                                                      'rich-editor-trailing',
-                                                      extent,
-                                                    ),
-                                                child: _buildTrailingBlankRow(
-                                                  theme,
-                                                ),
-                                              );
-                                            }
                                             final int blockIndex =
                                                 visibleBlocks[index];
                                             final BlockNode block = widget
@@ -1307,12 +1288,6 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
                                                   )) {
                                                 return itemIndex;
                                               }
-                                            }
-                                            if (key ==
-                                                const ValueKey<String>(
-                                                  'rich-editor-trailing',
-                                                )) {
-                                              return itemKeys.length - 1;
                                             }
                                             return null;
                                           }
@@ -1501,49 +1476,10 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
     return result;
   }
 
-  /// 末尾空行是否需要补一个占位行。
+  /// 落点是否在最后一个块的下方（视口底部的留白）。
   ///
-  /// 文档最后一行已经是空段落时，那个空段落本身就是末尾空行，不再重复补一行。
-  bool _needsTrailingBlankRow(List<int> visibleBlocks) {
-    if (widget.readOnly || visibleBlocks.isEmpty) {
-      return false;
-    }
-    final BlockNode last = widget.controller.document.blockAt(
-      visibleBlocks.last,
-    );
-    return !(last is TextBlockNode && last.plainText.isEmpty);
-  }
-
-  /// 正文末尾的空行：始终在所有内容之后保留一行可点击的空白段落。
-  Widget _buildTrailingBlankRow(ThemeData theme) {
-    final TextStyle style =
-        (widget.textStyle ?? theme.textTheme.bodyLarge ?? const TextStyle())
-            .copyWith(height: 1.45);
-    final double lineHeight = (style.fontSize ?? 16) * (style.height ?? 1.45);
-    return NotemarkHoverRegion(
-      cursor: SystemMouseCursors.text,
-      child: GestureDetector(
-        key: const ValueKey<String>('rich-editor-trailing-blank'),
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.readOnly ? null : _appendTrailingParagraph,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              const SizedBox(width: _gutterWidth),
-              Expanded(child: SizedBox(height: lineHeight)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 落点是否在所有正文块的下方（末尾空行之外的那片留白）。
-  ///
-  /// 末尾空行只占一行高度，它下面直到视口底部的空白点下去应该和点空行
-  /// 一样落进末尾新行，而不是把光标拽回最后一段文本的末尾。
+  /// 末尾空行是文档里真实存在的最后一块；它下面直到视口底部的空白点下去
+  /// 和点空行一样把光标落进最后一块，而不是拽回最后一段文字末尾。
   bool _isBelowLastBlock(Offset globalPosition) {
     final List<BlockNode> blocks = widget.controller.document.blocks.items;
     if (blocks.isEmpty) {
@@ -1574,29 +1510,24 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
     return contentY > _blockTops[lastIndex] + _blockHeights[lastIndex] + 1;
   }
 
-  /// 点击末尾空行时真正插入一个空段落，并把光标交给它。
-  void _appendTrailingParagraph() {
+  /// 点击末尾空行或下方留白：光标落进已经存在的最后一行，不改文档。
+  void _focusTrailingParagraph() {
     final List<BlockNode> blocks = widget.controller.document.blocks.items;
     final int last = blocks.length - 1;
     if (last < 0) {
       return;
     }
-    // 最后一行本身已经是空段落时它就是末尾空行：直接把光标放进去，
-    // 不再追加第二行空段落，否则每点一次空白就长一行。
     final BlockNode lastBlock = blocks[last];
-    if (lastBlock is TextBlockNode && lastBlock.plainText.isEmpty) {
+    if (RichTextDocument.isTrailingBlankParagraph(lastBlock)) {
       _setCaret(last, 0);
       _focusBlock(last, 0);
       return;
     }
-    widget.controller.insertParagraphAfter(last);
-    final int target = last + 1;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
-        return;
-      }
-      unawaited(_navigateEditorBlock(target, 0, 0));
-    });
+    final int offset = lastBlock is TextBlockNode
+        ? lastBlock.plainText.length
+        : 0;
+    _setCaret(last, offset);
+    _focusBlock(last, offset);
   }
 
   /// 编辑区点击：落在行间留白、行首槽位或列表上下留白时，
@@ -1607,18 +1538,16 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
   /// 没接管时再按纵向最近的可编辑行兜底。之前的实现遇到后者直接返回，
   /// 表现为「点了没反应、光标换不出来」。
   ///
-  /// 只读只限制写入：落点解析与焦点转交照常执行，唯一跳过的是会写文档的
-  /// 「在末尾追加空段落」。
+  /// 只读只限制写入：落点解析与焦点转交照常执行。
   void _handleEditorTapUp(TapUpDetails details) {
-    // 落在正文下方那片留白（末尾空行的下面直到视口底部）时与点末尾空行
-    // 同一个行为：光标进入末尾新行，而不是被拽回最后一段文本的末尾。
-    // 追加空段落会写文档，只读态只把光标落到最后一段末尾。
+    // 落在正文下方那片留白（末尾空行下面直到视口底部）时与点末尾空行
+    // 同一个行为：光标进入末尾空行，而不是被拽回最后一段文字末尾。
     if (_isBelowLastBlock(details.globalPosition)) {
       if (widget.readOnly) {
         _focusLastEditableBlock();
         return;
       }
-      _appendTrailingParagraph();
+      _focusTrailingParagraph();
       return;
     }
     final DocumentPosition? position = _positionAt(details.globalPosition);
@@ -4818,7 +4747,10 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
       return KeyEventResult.ignored;
     }
     if (widget.controller.isComposing) {
-      return KeyEventResult.ignored;
+      // 组字中 Tab 留给输入法切候选，不能被 Focus 遍历带到下一块输入框。
+      return event.logicalKey == LogicalKeyboardKey.tab
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
     }
     final KeyEventResult? across = _handleArrowAcrossBlocks(
       event,

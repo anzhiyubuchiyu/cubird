@@ -10,7 +10,8 @@
     "test": "node --test \"test/*.test.mjs\"",
     "verify:pi": "npm run bundle && npm test && node --test test/integration/desktop_gateway.test.mjs",
     "bundle": "node scripts/bundle.mjs",
-    "bundle:sea": "node scripts/build-sea.mjs"
+    "bundle:sea": "node scripts/build-sea.mjs",
+    "bundle:pi-cli": "node scripts/build-pi-cli.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.8.0",

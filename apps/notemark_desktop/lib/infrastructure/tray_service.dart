@@ -51,7 +51,7 @@ class TrayService {
       if (image != null) {
         icon.icon = image;
       }
-      icon.setTooltip('Notemark');
+      icon.setTooltip('Cubird');
       icon.setContextMenu(_buildMenu());
       // 菜单只挂上不自动弹出：右键由本服务自己打开，左键直接显示主窗口。
       icon.setContextMenuTrigger(ContextMenuTrigger.none);
@@ -71,7 +71,7 @@ class TrayService {
       MenuItemType.normal,
     );
     final MenuItem? exit = MenuItem.createWithLabelAndType(
-      '退出 Notemark',
+      '退出 Cubird',
       MenuItemType.normal,
     );
     _showItemListener = show?.addListener((MenuEvent event) {

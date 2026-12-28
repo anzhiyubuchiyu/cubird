@@ -133,7 +133,7 @@ test('直接调用展示 MCP 服务用途，检索后调用在命中后提供工
   assert.ok(tools(requests[0]).includes('mcp__docs__echo'));
   assert.ok(tools(requests[0]).includes('tool_search'));
   assert.ok(tools(requests[0]).includes('read_notes'));
-  assert.doesNotMatch(messages(requests[0]), /NoteMark on-demand tool groups/);
+  assert.doesNotMatch(messages(requests[0]), /Cubird on-demand tool groups/);
   assert.ok(!tools(requests[0]).includes('mcp__lookup__echo'));
   assert.match(messages(requests[0]), /Directly callable MCP services and purposes/);
   assert.match(messages(requests[0]), /mcp__docs[^\n]*测试服务：只提供 echo 工具/);
@@ -178,14 +178,14 @@ test('全量模式直接声明业务工具，按需模式只推迟已分组工�
   payload.request.tools.push(notes, tool('codebase_search_graph'), tool('sub_agent'), tool('team.snapshot'));
   await run('全量');
   assert.deepEqual(tools(requests[0]).sort(), ['codebase_search_graph', 'read', 'read_notes', 'skill', 'sub_agent', 'team_snapshot']);
-  assert.doesNotMatch(messages(requests[0]), /NoteMark on-demand tool groups/);
+  assert.doesNotMatch(messages(requests[0]), /Cubird on-demand tool groups/);
   payload.toolSearch = true;
   await run('按需');
   assert.deepEqual(tools(requests[1]).sort(), ['codebase_search_graph', 'load_tool_group', 'read', 'skill', 'sub_agent', 'team_snapshot', 'tool_search']);
-  assert.match(messages(requests[1]), /NoteMark on-demand tool groups: 笔记\./);
+  assert.match(messages(requests[1]), /Cubird on-demand tool groups: 笔记\./);
   payload.request.tools[1] = { ...notes, discoveryGroup: '文档' };
   await run('更新分组');
-  assert.match(messages(requests[2]), /NoteMark on-demand tool groups: 文档\./);
+  assert.match(messages(requests[2]), /Cubird on-demand tool groups: 文档\./);
   payload.toolSearch = false;
   await run('全量恢复');
   assert.deepEqual(tools(requests[3]).sort(), tools(requests[0]).sort());

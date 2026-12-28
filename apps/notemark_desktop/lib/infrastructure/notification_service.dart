@@ -24,7 +24,7 @@ class NotificationService {
   @visibleForTesting
   Future<void> Function(String title, String body)? senderOverride;
 
-  Future<void> init({String appName = 'Notemark'}) async {
+  Future<void> init({String appName = 'Cubird'}) async {
     if (_ready) {
       return;
     }

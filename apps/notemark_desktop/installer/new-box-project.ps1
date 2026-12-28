@@ -18,7 +18,8 @@
 [CmdletBinding()]
 param(
     [string]$ReleaseDir,
-    [string]$Output
+    [string]$Output,
+    [string]$BoxedMarkerPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -76,6 +77,21 @@ function Add-Entry {
         foreach ($child in Get-ChildItem -LiteralPath $Item.FullName -Force) {
             Add-Entry -Item $child -Depth ($Depth + 1)
         }
+        if ($relative -eq 'notemark_pi_cli' -and $BoxedMarkerPath -and (Test-Path -LiteralPath $BoxedMarkerPath -PathType Leaf)) {
+            $escapedMarker = [System.Security.SecurityElement]::Escape((Resolve-Path -LiteralPath $BoxedMarkerPath).Path)
+            Add-Text "$indent    <File>"
+            Add-Text "$indent      <Type>2</Type>"
+            Add-Text "$indent      <Name>.boxed</Name>"
+            Add-Text "$indent      <File>$escapedMarker</File>"
+            Add-Text "$indent      <ActiveX>False</ActiveX>"
+            Add-Text "$indent      <ActiveXInstall>False</ActiveXInstall>"
+            Add-Text "$indent      <Action>0</Action>"
+            Add-Text "$indent      <OverwriteDateTime>False</OverwriteDateTime>"
+            Add-Text "$indent      <OverwriteAttributes>False</OverwriteAttributes>"
+            Add-Text "$indent      <PassCommandLine>False</PassCommandLine>"
+            Add-Text "$indent      <HideFromDialogs>0</HideFromDialogs>"
+            Add-Text "$indent    </File>"
+        }
         Add-Text "$indent  </Files>"
         Add-Text "$indent</File>"
         return
@@ -100,7 +116,7 @@ function Add-Entry {
 Add-Text '<?xml version="1.0" encoding="windows-1252"?>'
 Add-Text '<>'
 Add-Text "  <InputFile>$mainExe</InputFile>"
-Add-Text "  <OutputFile>$(Join-Path $AppRoot 'dist\Notemark-boxed.exe')</OutputFile>"
+Add-Text "  <OutputFile>$(Join-Path $AppRoot 'dist\Cubird-boxed.exe')</OutputFile>"
 Add-Text '  <Files>'
 Add-Text '    <Enabled>True</Enabled>'
 Add-Text '    <DeleteExtractedOnExit>True</DeleteExtractedOnExit>'

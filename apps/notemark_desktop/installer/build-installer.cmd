@@ -1,5 +1,5 @@
 @echo off
-REM Run the Notemark installer build with PowerShell 7.
+REM Run the Cubird installer build with PowerShell 7.
 REM The .ps1 files are UTF-8 without BOM and contain Chinese text; Windows
 REM PowerShell 5.1 cannot parse them, so pwsh is required.
 setlocal

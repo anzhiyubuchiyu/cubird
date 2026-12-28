@@ -188,7 +188,7 @@ class _DocumentEditorPageState extends ConsumerState<DocumentEditorPage> {
         );
       }
     }
-    _lastRichDocument = document;
+    _lastRichDocument = _rich!.document;
     _richSource = state.text;
     _rich!.readOnly = _readOnlyOf(state);
     _rich!.addListener(_onRichChanged);

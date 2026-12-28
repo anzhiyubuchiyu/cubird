@@ -354,11 +354,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.selection.start.offset, 12);
     expect(controller.selection.end.offset, 17);
+    final EditableText content = tester
+        .widgetList<EditableText>(find.byType(EditableText))
+        .firstWhere(
+          (EditableText field) => field.controller.text == 'hello world hello',
+        );
     expect(
-      tester
-          .widget<EditableText>(find.byType(EditableText).last)
-          .controller
-          .selection,
+      content.controller.selection,
       const TextSelection(baseOffset: 12, extentOffset: 17),
     );
   });

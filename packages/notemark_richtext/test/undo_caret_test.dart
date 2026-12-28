@@ -177,14 +177,14 @@ void main() {
     // 在第二块行首退格：两块合并成一块，焦点块被拆掉。
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pumpAndSettle();
-    expect(controller.document.blocks.length, 1);
+    expect(controller.document.blocks.length, 2);
 
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
 
-    expect(controller.document.blocks.length, 2);
+    expect(controller.document.blocks.length, 3);
     final bool focused = tester
         .widgetList<EditableText>(find.byType(EditableText))
         .any((EditableText field) => field.focusNode.hasFocus);

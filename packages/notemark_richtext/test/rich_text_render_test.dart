@@ -184,7 +184,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final Finder editables = find.byType(EditableText);
-      expect(editables, findsNWidgets(4));
+      expect(editables, findsNWidgets(5));
       final FormulaView formula = tester.widget<FormulaView>(
         find.byType(FormulaView),
       );
@@ -219,7 +219,7 @@ void main() {
 
       final Iterable<InputDecorator> decorations = tester
           .widgetList<InputDecorator>(find.byType(InputDecorator));
-      expect(decorations, hasLength(4));
+      expect(decorations, hasLength(5));
       for (final InputDecorator input in decorations) {
         final InputDecoration decoration = input.decoration;
         expect(decoration.filled, isFalse);

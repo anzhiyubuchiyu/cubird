@@ -27,7 +27,7 @@ NotemarkRichTextController _twoLineController() {
 }
 
 void main() {
-  testWidgets('点击正文下方留白进入末尾新行，而不是停在最后一段文本末尾', (
+  testWidgets('点击正文下方留白进入末尾空行，不修改文档', (
     WidgetTester tester,
   ) async {
     final NotemarkRichTextController controller = NotemarkRichTextController(
@@ -43,20 +43,21 @@ void main() {
     await tester.pumpWidget(_editor(controller));
     await tester.pump();
 
-    final Finder blank = find.byKey(
-      const ValueKey<String>('rich-editor-trailing-blank'),
+    final BlockNode blank = controller.document.blockAt(1);
+    final Rect blankRect = tester.getRect(
+      find.byKey(ValueKey<String>('rich-editor-item-${blank.id}')),
     );
-    expect(blank, findsOneWidget);
-    final Rect blankRect = tester.getRect(blank);
     final Rect body = tester.getRect(find.byType(NotemarkRichTextEditor));
     final Offset target = Offset(blankRect.center.dx, blankRect.bottom + 80);
     expect(target.dy < body.bottom, isTrue, reason: '落点要在留白里');
+    final RichTextDocument before = controller.document;
 
     await tester.tapAt(target);
     await tester.pumpAndSettle();
 
-    expect(controller.document.blocks.length, 2, reason: '末尾应当补出一个新空行');
-    expect(controller.selection.caret.blockIndex, 1, reason: '光标应落在末尾新行');
+    expect(identical(controller.document, before), isTrue, reason: '点击留白不应修改文档');
+    expect(controller.canUndo, isFalse);
+    expect(controller.selection.caret.blockIndex, 1, reason: '光标应落在末尾空行');
     expect(controller.selection.caret.offset, 0);
   });
 
@@ -77,10 +78,6 @@ void main() {
     await tester.pumpWidget(_editor(controller));
     await tester.pump();
 
-    expect(
-      find.byKey(const ValueKey<String>('rich-editor-trailing-blank')),
-      findsNothing,
-    );
     final Rect text = tester.getRect(find.text('第一段'));
     await tester.tapAt(Offset(text.center.dx, text.bottom + 80));
     await tester.pumpAndSettle();

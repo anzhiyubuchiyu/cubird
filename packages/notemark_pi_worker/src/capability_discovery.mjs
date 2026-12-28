@@ -91,7 +91,7 @@ export function configureHostGroups(options, tools, active) {
   const groups = [...new Set(tools.map(registeredGroupOf).filter(Boolean))];
   if (!groups.length) return;
   options.sections.notemark_tools = [
-    `NoteMark on-demand tool groups: ${groups.join(', ')}.`,
+    `Cubird on-demand tool groups: ${groups.join(', ')}.`,
     'Search only for undeclared tools. If the exact tool name is known, pass it directly as the tool_search query; otherwise search by action and object with limit 1–3. Call the tool using the schema from the next request.',
     active.includes(GROUP_TOOL) ? `To load multiple operations in the same group, call ${GROUP_TOOL} with group set to one of the group names listed above.` : '',
   ].join('\n');

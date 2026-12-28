@@ -39,13 +39,11 @@ class NotemarkRichTextController extends ChangeNotifier {
     _selection = _clamp(_selection);
   }
 
-  /// 文档至少有一个块；空块列表会让块级读取与光标定位越界。
+  /// 文档始终带一个末尾空段落：空块列表会越界，缺少末尾空行时补上。
   static RichTextDocument _ensureBlock(RichTextDocument? document) =>
       document == null
       ? RichTextDocument.empty()
-      : document.blocks.isEmpty
-      ? document.copyWith(blocks: PersistentBlockList.empty())
-      : document;
+      : document.ensureTrailingBlankParagraph();
 
   RichTextDocument _document;
   DocumentSelection _selection;

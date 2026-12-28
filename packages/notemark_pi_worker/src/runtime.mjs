@@ -1,5 +1,5 @@
 /**
- * Notemark Pi 会话运行时。
+ * Cubird Pi 会话运行时。
  *
  * 会话、压缩、重试、取消、用量与事件由 @earendil-works/pi-coding-agent 的 AgentSession 与
  * SessionManager 承担；宿主只提供模型配置、凭据、工具回调与业务注入。
@@ -572,7 +572,7 @@ export class SessionHost {
       enabledModels: [`${model.provider}/${model.id}`],
       // 重试策略由 SessionHost.retrySettings 下发：agent 层 5 次、provider 层 2 次。
       retry: this.retrySettings,
-      // 会话级压缩预算：Notemark 会话通常远小于编码任务，保留窗口按对话规模收敛。
+      // 会话级压缩预算：Cubird 会话通常远小于编码任务，保留窗口按对话规模收敛。
       // 所有会话使用同一套压缩策略。
       compaction: { enabled: true, reserveTokens: 8192, keepRecentTokens: 1000 },
       // 提示缓存预热：同一会话的上下文在两次请求之间保持不变时重发一次请求，

@@ -19,7 +19,15 @@ class MarkdownCodec {
     final List<String> parts = <String>[];
     final Map<int, int> listCounters = <int, int>{};
     BlockType? previousType;
-    for (final BlockNode block in document.blocks.items) {
+    final List<BlockNode> blocks = document.blocks.items;
+    // 末尾空段落是编辑器固定保留的最后一行，不是正文内容：
+    // 由结尾换行表达，不再单独编码成额外空行。
+    final int contentLength =
+        blocks.isNotEmpty &&
+            RichTextDocument.isTrailingBlankParagraph(blocks.last)
+        ? blocks.length - 1
+        : blocks.length;
+    for (final BlockNode block in blocks.take(contentLength)) {
       final MarkdownBlockSource? kept = _reusableSource(document, block);
       if (kept != null) {
         // 块内容没变：吐回解码时读到的原文，保留 Markdown 里块模型表达不了
@@ -47,11 +55,8 @@ class MarkdownCodec {
       previousType = block.type;
     }
     final String body = parts.join();
-    // 结尾换行跟随源文本：源文件没有以换行结束时不要替它补。
-    final bool trailing = document.sourceTrailingNewline ?? true;
-    final String withTrailingNewline = body.isEmpty
-        ? ''
-        : (trailing ? '$body\n' : body);
+    // 末尾始终以一个换行结尾：它对应的就是 Markdown 里默认存在的最后一行。
+    final String withTrailingNewline = body.isEmpty ? '' : '$body\n';
     final String? frontmatter = document.frontmatter;
     if (frontmatter == null || frontmatter.trim().isEmpty) {
       return withTrailingNewline;

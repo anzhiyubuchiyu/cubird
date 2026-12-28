@@ -126,7 +126,9 @@ String explainWindowsNetworkError(int code) => switch (code) {
 ///
 /// SMB 的读写直接落在 UNC 路径上，由系统重定向器完成；本类只负责
 /// 建立与撤销凭据，以及把系统错误折成可读文案。
-class SmbFileClient implements RemoteFileClient {
+class SmbFileClient implements RemoteFileClient, RemoteFileHealth {
+  static const _healthTimeout = Duration(seconds: 8);
+
   SmbFileClient._(this._connection, this._home, this._authenticated);
 
   final RemoteConnection _connection;
@@ -304,6 +306,21 @@ class SmbFileClient implements RemoteFileClient {
         error,
         action: '删除 $name${isDirectory ? '（目录需为空）' : ''}',
       );
+    }
+  }
+
+  @override
+  Future<void> checkHealth() async {
+    try {
+      // 共享根由系统网络重定向器维护：能读到目录属性说明会话仍可用。
+      final bool available = await Directory(_connection.smbRoot)
+          .exists()
+          .timeout(_healthTimeout);
+      if (!available) {
+        throw const RemoteFileException('连接检测失败：共享目录已不可访问。');
+      }
+    } catch (error) {
+      throw describeFailure(error, action: '连接检测');
     }
   }
 

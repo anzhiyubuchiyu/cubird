@@ -881,7 +881,7 @@ class _DesktopWindowFrameState extends ConsumerState<DesktopWindowFrame> {
                                   ),
                                 ]),
                                 _menu('帮助', <Widget>[
-                                  _item('关于 Notemark', () {
+                                  _item('关于 Cubird', () {
                                     final BuildContext? target =
                                         _navigationContext;
                                     if (target != null) {

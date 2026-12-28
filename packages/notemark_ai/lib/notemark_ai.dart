@@ -28,6 +28,7 @@ export 'src/model_catalog.dart';
 export 'src/models.dart';
 export 'src/module_queue.dart';
 export 'src/permission.dart';
+export 'src/pi_cli_environment.dart';
 export 'src/providers.dart';
 export 'src/provider_profiles.dart';
 export 'src/run_error.dart';

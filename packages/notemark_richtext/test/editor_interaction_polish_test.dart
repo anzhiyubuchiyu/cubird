@@ -649,7 +649,7 @@ void main() {
       reason: '上屏后必须立刻回到非组字态，不能停在最后一次回调的旧值',
     );
 
-    // 末尾空行行首退格：应当与上一行合并。
+    // 末尾空行行首退格：应当与上一行合并，并重新保留一个末尾空段落。
     await tester.tap(find.byType(TextField).last);
     await tester.pump();
     controller.setCaret(1, 0);
@@ -657,8 +657,9 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pump();
 
-    expect(controller.document.blocks.length, 1, reason: '上屏后应能正常退格删掉末尾空行');
+    expect(controller.document.blocks.length, 2, reason: '上屏后应能正常退格删掉末尾空行');
     expect(controller.document.blockAt(0).plainText, '正文');
+    expect(controller.document.blockAt(1).plainText, isEmpty);
   });
 
   testWidgets('组字中 Tab 不缩进，上屏后 Tab 与「增加缩进」一致', (WidgetTester tester) async {
@@ -743,7 +744,7 @@ void main() {
     addTearDown(controller.dispose);
     await tester.pumpWidget(_editor(controller));
     await tester.pump();
-    await tester.tap(find.byType(TextField).last);
+    await tester.tap(find.byType(TextField).at(1));
     await tester.pump();
     _caretAt(tester, controller, 1, 0);
 
@@ -754,7 +755,7 @@ void main() {
       1,
       reason: '第一次退格抵消一级缩进',
     );
-    expect(controller.document.blocks.length, 2, reason: '不删行');
+    expect(controller.document.blocks.length, 3, reason: '不删行');
     expect(controller.document.blockAt(1).plainText, '缩进行');
 
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
@@ -764,11 +765,11 @@ void main() {
       0,
       reason: '第二次退格把缩进清空',
     );
-    expect(controller.document.blocks.length, 2, reason: '仍然不删行');
+    expect(controller.document.blocks.length, 3, reason: '仍然不删行');
 
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pump();
-    expect(controller.document.blocks.length, 1, reason: '缩进已经是 0，再退格才与上一行合并');
+    expect(controller.document.blocks.length, 2, reason: '合并后保留末尾空段落');
     expect(controller.document.blockAt(0).plainText, '上一行缩进行');
   });
 
@@ -820,7 +821,7 @@ void main() {
     addTearDown(controller.dispose);
     await tester.pumpWidget(_editor(controller));
     await tester.pump();
-    await tester.tap(find.byType(TextField).last);
+    await tester.tap(find.byType(TextField).at(1));
     await tester.pump();
     _caretAt(tester, controller, 1, 0);
 

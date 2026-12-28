@@ -243,7 +243,7 @@ export function createWorkerTransport(
   };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   createWorkerTransport(process.stdin, process.stdout, {
     exitOnStdinClose: true,
   });

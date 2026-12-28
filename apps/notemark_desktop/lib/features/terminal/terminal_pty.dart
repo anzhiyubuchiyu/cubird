@@ -130,6 +130,34 @@ abstract interface class TerminalBackend {
   void dispose();
 }
 
+/// 合并多组进程环境变量；Windows 下按大小写无关覆盖同名键，避免出现 `Path` 与 `PATH` 并存。
+Map<String, String> mergeTerminalEnvironment(
+  List<Map<String, String>> layers, {
+  bool caseInsensitive = false,
+}) {
+  if (!caseInsensitive) {
+    final Map<String, String> merged = <String, String>{};
+    for (final Map<String, String> layer in layers) {
+      merged.addAll(layer);
+    }
+    return merged;
+  }
+  final Map<String, String> merged = <String, String>{};
+  final Map<String, String> canonicalKeys = <String, String>{};
+  for (final Map<String, String> layer in layers) {
+    for (final MapEntry<String, String> entry in layer.entries) {
+      final String lower = entry.key.toLowerCase();
+      final String? existingKey = canonicalKeys[lower];
+      if (existingKey != null && existingKey != entry.key) {
+        merged.remove(existingKey);
+      }
+      canonicalKeys[lower] = entry.key;
+      merged[entry.key] = entry.value;
+    }
+  }
+  return merged;
+}
+
 /// 后端工厂：Windows 优先用 ConPTY 真伪终端，其余情况退回管道模式。
 abstract final class TerminalBackendFactory {
   static Future<TerminalBackend> start(
@@ -540,11 +568,14 @@ class ConPtyTerminalBackend implements TerminalBackend {
 
       final Pointer<Uint8> processInformation = allocate(24);
       final Pointer<Uint16> commandLine = _utf16(allocate, spec.commandLine);
-      final Map<String, String> mergedEnvironment = <String, String>{
-        ...Platform.environment,
-        ...spec.environment,
-        ...environment,
-      };
+      final Map<String, String> mergedEnvironment = mergeTerminalEnvironment(
+        <Map<String, String>>[
+          Platform.environment,
+          spec.environment,
+          environment,
+        ],
+        caseInsensitive: Platform.isWindows,
+      );
       final Pointer<Uint16> environmentBlock = _buildEnvironmentBlock(
         allocate,
         mergedEnvironment,
@@ -1050,11 +1081,14 @@ class PipedTerminalBackend implements TerminalBackend {
       spec.executable,
       spec.arguments,
       workingDirectory: spec.workingDirectory,
-      environment: <String, String>{
-        ...Platform.environment,
-        ...spec.environment,
-        ...environment,
-      },
+      environment: mergeTerminalEnvironment(
+        <Map<String, String>>[
+          Platform.environment,
+          spec.environment,
+          environment,
+        ],
+        caseInsensitive: Platform.isWindows,
+      ),
       runInShell: false,
     );
     return PipedTerminalBackend._(process);

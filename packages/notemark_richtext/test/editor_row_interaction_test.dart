@@ -182,7 +182,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('正文末尾固定一个空行，点击空行插入新段落', (WidgetTester tester) async {
+  testWidgets('正文末尾默认存在一个空段落，点击它只移动光标、不算输入', (
+    WidgetTester tester,
+  ) async {
     final NotemarkRichTextController controller = NotemarkRichTextController(
       document: RichTextDocument.of(<BlockNode>[
         TextBlockNode(
@@ -197,22 +199,22 @@ void main() {
     await tester.pump();
 
     expect(find.text('添加新行'), findsNothing);
-    final Finder blank = find.byKey(
-      const ValueKey<String>('rich-editor-trailing-blank'),
-    );
-    expect(blank, findsOneWidget);
+    expect(controller.document.blocks.length, 2);
+    final BlockNode blank = controller.document.blockAt(1);
+    expect(blank.plainText, isEmpty);
+    final RichTextDocument before = controller.document;
 
-    await tester.tap(blank);
+    await tester.tap(find.byKey(ValueKey<String>('rich-editor-item-${blank.id}')));
     await tester.pumpAndSettle();
 
+    expect(identical(controller.document, before), isTrue, reason: '点击最后一行不应修改文档');
+    expect(controller.canUndo, isFalse, reason: '点击最后一行不产生历史记录');
     expect(controller.document.blocks.length, 2);
-    expect(controller.document.blockAt(1).plainText, isEmpty);
     expect(controller.selection.caret.blockIndex, 1);
-    // 新插入的空段落本身就是末尾空行，占位行随之消失。
-    expect(blank, findsNothing);
+    expect(controller.selection.caret.offset, 0);
   });
 
-  testWidgets('末尾已是空段落时不再重复显示空行', (WidgetTester tester) async {
+  testWidgets('末尾已是空段落时不再重复补一个空段落', (WidgetTester tester) async {
     final NotemarkRichTextController controller = NotemarkRichTextController(
       document: RichTextDocument.of(<BlockNode>[
         TextBlockNode(
@@ -227,10 +229,8 @@ void main() {
     await tester.pumpWidget(_editor(controller));
     await tester.pump();
 
-    expect(
-      find.byKey(const ValueKey<String>('rich-editor-trailing-blank')),
-      findsNothing,
-    );
+    expect(controller.document.blocks.length, 2);
+    expect(controller.document.blockAt(1).plainText, isEmpty);
   });
 
   testWidgets('行首方块提供复制本段 Markdown与删除本段，菜单贴着方块展开', (WidgetTester tester) async {
@@ -286,7 +286,7 @@ void main() {
     await tester.tap(find.text('删除本段'));
     await tester.pumpAndSettle();
 
-    expect(controller.document.blocks.length, 1);
+    expect(controller.document.blocks.length, 2);
     expect(controller.document.blockAt(0).plainText, '第二段');
     expect(controller.selection.caret.blockIndex, 0);
   });
@@ -326,7 +326,7 @@ void main() {
     await tester.tap(find.text('删除本段'));
     await tester.pumpAndSettle();
 
-    expect(controller.document.blocks.length, 1);
+    expect(controller.document.blocks.length, 2);
     expect(controller.document.blockAt(0).plainText, '第三段');
     expect(tester.takeException(), isNull);
   });
@@ -579,8 +579,8 @@ void main() {
     selection = controller.selection;
     expect(selection.start.blockIndex, 0);
     expect(selection.start.offset, 0);
-    expect(selection.end.blockIndex, 1, reason: '第二级扩展到整篇');
-    expect(selection.end.offset, 3);
+    expect(selection.end.blockIndex, 2, reason: '第二级扩展到整篇（含末尾保留空行）');
+    expect(selection.end.offset, 0);
     expect(
       controller.selectedText().replaceAll(String.fromCharCode(10), ''),
       '第一段第二段',

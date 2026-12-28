@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:ftpconnect/ftpconnect.dart';
@@ -20,17 +21,42 @@ class FtpConnectOptions {
   final Future<String?> Function()? askPassword;
 }
 
+/// FTP 控制通道一次只能处理一条命令。
+///
+/// 列表、传输、目录操作和健康探测共用同一队列：避免周期性的 NOOP 探测
+/// 与业务命令交错读取同一个响应流。
+class _FtpOperationQueue {
+  Future<void> _tail = Future<void>.value();
+
+  Future<T> run<T>(Future<T> Function() action) {
+    final Future<void> previous = _tail;
+    final Completer<void> gate = Completer<void>();
+    _tail = gate.future;
+    return Future<T>.sync(() async {
+      await previous;
+      try {
+        return await action();
+      } finally {
+        gate.complete();
+      }
+    });
+  }
+}
+
 /// 基于 `ftpconnect` 的 FTP 客户端。
 ///
 /// FTP 没有主机密钥概念，也没有目录树接口：每次都要先 `CWD` 再列目录，
 /// 因此所有操作都按「切到父目录 → 用相对名操作」的方式实现，
 /// 避免服务端对绝对路径的处理差异。
-class FtpFileClient implements RemoteFileClient {
+class FtpFileClient implements RemoteFileClient, RemoteFileHealth {
+  static const _healthTimeout = Duration(seconds: 8);
+
   FtpFileClient._(this._ftp, this._connection, this._home);
 
   final FTPConnect _ftp;
   final RemoteConnection _connection;
   final String _home;
+  final _FtpOperationQueue _queue = _FtpOperationQueue();
 
   @override
   String get homePath => _home;
@@ -106,7 +132,9 @@ class FtpFileClient implements RemoteFileClient {
   }
 
   @override
-  Future<List<RemoteEntry>> list(String path) async {
+  Future<List<RemoteEntry>> list(String path) => _queue.run(() => _list(path));
+
+  Future<List<RemoteEntry>> _list(String path) async {
     final String target = path.isEmpty ? _home : path;
     try {
       await _enter(target);
@@ -140,6 +168,13 @@ class FtpFileClient implements RemoteFileClient {
     String localPath,
     String remotePath, {
     void Function(int bytes)? onProgress,
+  }) =>
+      _queue.run(() => _upload(localPath, remotePath, onProgress: onProgress));
+
+  Future<String> _upload(
+    String localPath,
+    String remotePath, {
+    void Function(int bytes)? onProgress,
   }) async {
     final String name = RemotePath.nameOf(_connection.protocol, remotePath);
     final String parent = RemotePath.parent(_connection.protocol, remotePath);
@@ -166,6 +201,14 @@ class FtpFileClient implements RemoteFileClient {
     String remotePath,
     String localPath, {
     void Function(int bytes)? onProgress,
+  }) => _queue.run(
+    () => _download(remotePath, localPath, onProgress: onProgress),
+  );
+
+  Future<void> _download(
+    String remotePath,
+    String localPath, {
+    void Function(int bytes)? onProgress,
   }) async {
     final String name = RemotePath.nameOf(_connection.protocol, remotePath);
     final String parent = RemotePath.parent(_connection.protocol, remotePath);
@@ -189,7 +232,10 @@ class FtpFileClient implements RemoteFileClient {
   }
 
   @override
-  Future<String> createDirectory(String parent, String name) async {
+  Future<String> createDirectory(String parent, String name) =>
+      _queue.run(() => _createDirectory(parent, name));
+
+  Future<String> _createDirectory(String parent, String name) async {
     final String target = RemotePath.join(
       _connection.protocol,
       parent.isEmpty ? _home : parent,
@@ -208,7 +254,10 @@ class FtpFileClient implements RemoteFileClient {
   }
 
   @override
-  Future<void> delete(String path, {required bool isDirectory}) async {
+  Future<void> delete(String path, {required bool isDirectory}) =>
+      _queue.run(() => _delete(path, isDirectory: isDirectory));
+
+  Future<void> _delete(String path, {required bool isDirectory}) async {
     final String name = RemotePath.nameOf(_connection.protocol, path);
     final String parent = RemotePath.parent(_connection.protocol, path);
     try {
@@ -227,7 +276,27 @@ class FtpFileClient implements RemoteFileClient {
   }
 
   @override
-  Future<void> close() async {
+  Future<void> checkHealth() => _queue.run(_checkHealth);
+
+  Future<void> _checkHealth() async {
+    try {
+      // NOOP 是 FTP 的必需命令，只做一次控制通道往返；它同时充当空闲
+      // 保活，避免服务端按 idle_session_timeout 回收连接。
+      final reply = await _ftp
+          .sendCustomCommand('NOOP')
+          .timeout(_healthTimeout);
+      if (!reply.isSuccessCode()) {
+        throw RemoteFileException('连接检测失败：FTP 服务端未确认 NOOP（${reply.code}）。');
+      }
+    } catch (error) {
+      throw describeFailure(error, action: '连接检测');
+    }
+  }
+
+  @override
+  Future<void> close() => _queue.run(_close);
+
+  Future<void> _close() async {
     try {
       await _ftp.disconnect();
     } catch (_) {

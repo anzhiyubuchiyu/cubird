@@ -16,7 +16,7 @@
     Flutter 发布产物目录；默认 build\windows\x64\runner\Release，
     只在与 -SkipBuild 一起使用时才能指定其它目录。
 .PARAMETER Output
-    输出文件；默认 dist\Notemark-<版本>-boxed.exe。
+    输出文件；默认 dist\Cubird-<版本>-boxed.exe。
 .PARAMETER ProjectFile
     Enigma Virtual Box 工程文件；默认 installer\notemark-box.evb。
 .PARAMETER SkipBuild
@@ -50,7 +50,7 @@ if (-not $Output) {
     if ($pubspec -match '(?m)^version:\s*(\d+\.\d+\.\d+)') {
         $version = $Matches[1]
     }
-    $Output = Join-Path $AppRoot "dist\Notemark-$version-boxed.exe"
+    $Output = Join-Path $AppRoot "dist\Cubird-$version-boxed.exe"
 }
 # 相对路径按当前 PowerShell 位置解析：.NET 与打包器的基准目录是进程工作目录，
 # 交互式会话里换过目录后两者会不一致。
@@ -116,31 +116,58 @@ if (-not (Test-Path $ProjectFile)) {
 
 # 工程文件按绝对路径登记每一个文件：Release 里增删文件后必须重新生成，
 # 否则新文件打不进去、已删除的文件会让打包直接失败。
-Write-Step '同步 Enigma 工程文件'
-& (Join-Path $InstallerDir 'new-box-project.ps1') -ReleaseDir $ReleaseDir -Output $ProjectFile
-if (-not (Test-Path $ProjectFile)) {
-    throw "生成 Enigma 工程文件失败：$ProjectFile"
-}
+# 同时生成 .boxed 清单（不污染 Release 目录），让 boxed 版首次启动时把
+# pi.exe / pi.cmd / notemark_pi_worker.exe 释放到 %LOCALAPPDATA%\Notemark\pi-cli。
+$boxedMarker = Join-Path ([System.IO.Path]::GetTempPath()) ("nm-boxed-" + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')
+try {
+    $appVersion = '1.0.0'
+    $pubspec = Get-Content (Join-Path $AppRoot 'pubspec.yaml') -Raw -Encoding UTF8
+    if ($pubspec -match '(?m)^version:\s*(\d+\.\d+\.\d+)') {
+        $appVersion = $Matches[1]
+    }
+    $piVersion = Get-ExpectedPiVersion -ReleaseDir $ReleaseDir
+    $manifest = [ordered]@{
+        appVersion = $appVersion
+        piVersion = $piVersion
+        files = [ordered]@{
+            'pi.exe' = (Get-FileHash (Join-Path $ReleaseDir 'notemark_pi_cli\pi.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
+            'pi.cmd' = (Get-FileHash (Join-Path $ReleaseDir 'notemark_pi_cli\pi.cmd') -Algorithm SHA256).Hash.ToLowerInvariant()
+            'notemark_pi_worker.exe' = (Get-FileHash (Join-Path $ReleaseDir 'notemark_pi_worker\notemark_pi_worker.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    }
+    [System.IO.File]::WriteAllText($boxedMarker, ($manifest | ConvertTo-Json -Depth 4), [System.Text.UTF8Encoding]::new($false))
 
-$outputDir = Split-Path -Parent $Output
-if ($outputDir) {
-    New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
-}
-if (Test-Path $Output) { Remove-Item $Output -Force }
+    Write-Step '同步 Enigma 工程文件'
+    & (Join-Path $InstallerDir 'new-box-project.ps1') -ReleaseDir $ReleaseDir -Output $ProjectFile -BoxedMarkerPath $boxedMarker
+    if (-not (Test-Path $ProjectFile)) {
+        throw "生成 Enigma 工程文件失败：$ProjectFile"
+    }
 
-# Enigma 按工程文件所在目录解析相对路径，这里统一传绝对路径。
-$console = (Resolve-Path $console).Path
-$ProjectFile = (Resolve-Path $ProjectFile).Path
-$mainExe = (Resolve-Path $mainExe).Path
-$Output = [System.IO.Path]::GetFullPath($Output)
+    $outputDir = Split-Path -Parent $Output
+    if ($outputDir) {
+        New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
+    }
+    if (Test-Path $Output) { Remove-Item $Output -Force }
 
-Write-Step 'Enigma Virtual Box 打包'
-& $console $ProjectFile -input $mainExe -output $Output
-if ($LASTEXITCODE -ne 0) {
-    throw "Enigma Virtual Box 打包失败（退出码 $LASTEXITCODE）。"
+    # Enigma 按工程文件所在目录解析相对路径，这里统一传绝对路径。
+    $console = (Resolve-Path $console).Path
+    $ProjectFile = (Resolve-Path $ProjectFile).Path
+    $mainExe = (Resolve-Path $mainExe).Path
+    $Output = [System.IO.Path]::GetFullPath($Output)
+
+    Write-Step 'Enigma Virtual Box 打包'
+    & $console $ProjectFile -input $mainExe -output $Output
+    if ($LASTEXITCODE -ne 0) {
+        throw "Enigma Virtual Box 打包失败（退出码 $LASTEXITCODE）。"
+    }
+    if (-not (Test-Path $Output)) {
+        throw "未找到打包产物：$Output"
+    }
 }
-if (-not (Test-Path $Output)) {
-    throw "未找到打包产物：$Output"
+finally {
+    if (Test-Path -LiteralPath $boxedMarker) {
+        Remove-Item -LiteralPath $boxedMarker -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # 单文件形态的收益要靠"被收进去的文件内容搜不到"来确认。

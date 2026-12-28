@@ -49,6 +49,27 @@ abstract interface class RemoteExclusiveUpload {
   });
 }
 
+/// 连接健康探测能力。
+///
+/// 远程文件会话在空闲时周期性调用 [checkHealth]，用一次轻量的协议往返
+/// 确认链路仍然可用；失败时界面立即进入断线状态并发起重连，而不是等用户
+/// 下一次操作才暴露已经失效的连接。
+///
+/// 探测只做最小读写，不改变远端目录或文件。
+abstract interface class RemoteFileHealth {
+  /// 确认连接仍可收发数据；链路失效时抛出可直接展示的 [RemoteFileException]。
+  Future<void> checkHealth();
+}
+
+/// 底层传输关闭通知：链路被服务端或网络关闭时完成。
+///
+/// 主动调用 [RemoteFileClient.close] 也会完成该 Future，调用方需要先确认
+/// 它仍是当前会话，再按掉线处理。
+abstract interface class RemoteTransportWatcher {
+  /// 传输层结束时完成；错误也会让该 Future 结束。
+  Future<void> get done;
+}
+
 /// 支持断点续传的客户端能力。
 ///
 /// 网络抖动会中断一次长传输：能续传的协议从这里接着已写入的偏移量继续，

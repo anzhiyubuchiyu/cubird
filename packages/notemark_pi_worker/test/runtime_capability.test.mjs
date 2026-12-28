@@ -19,7 +19,7 @@ const configFor = baseUrl => ({
 
 const requestFor = (tools = []) => ({
   model: 'fixture',
-  systemPrompt: '你是 Notemark 助手。',
+  systemPrompt: '你是 Cubird 助手。',
   maxTokens: 256,
   tools,
   messages: [],

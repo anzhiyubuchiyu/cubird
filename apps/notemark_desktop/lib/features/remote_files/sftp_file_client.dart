@@ -85,8 +85,18 @@ class SftpConnectOptions {
 ///
 /// SSH 主机使用 OpenSSH 的信任文件，独立连接使用远程文件的指纹库。
 class SftpFileClient
-    implements RemoteFileClient, RemoteTransferResume, RemoteExclusiveUpload {
+    implements
+        RemoteFileClient,
+        RemoteTransferResume,
+        RemoteExclusiveUpload,
+        RemoteFileHealth,
+        RemoteTransportWatcher {
   static const _timeout = Duration(seconds: 15);
+  static const _healthTimeout = Duration(seconds: 8);
+
+  /// SSH 传输层空闲保活间隔：定期发送 `keepalive@openssh.com`，避免服务端
+  /// 因长时间无操作回收会话，同时让失效链路尽快在传输层结束。
+  static const _keepAliveInterval = Duration(seconds: 15);
 
   SftpFileClient._(this._client, this._sftp, this._connection, this._home);
 
@@ -166,6 +176,7 @@ class SftpFileClient
           ? connection.userName.trim()
           : connection.loginName,
       identities: identities,
+      keepAliveInterval: _keepAliveInterval,
       algorithms: trust == null
           ? const SSHAlgorithms()
           : SSHAlgorithms(
@@ -477,11 +488,33 @@ class SftpFileClient
   }
 
   @override
+  Future<void> checkHealth() async {
+    try {
+      // `stat('.')` 只做一次属性查询，不改变远端状态；服务端返回业务错误
+      // 说明链路仍然有应答，只有传输层异常才算断线。
+      await _sftp.stat('.').timeout(_healthTimeout);
+    } on SftpStatusError {
+      // 服务端正常应答了状态码，连接本身是健康的。
+    } catch (error) {
+      throw describeFailure(error, action: '连接检测');
+    }
+  }
+
+  @override
+  Future<void> get done => _client.done;
+
+  @override
   Future<void> close() async {
     try {
       await _sftp.close().timeout(_timeout);
+    } catch (_) {
+      // 链路已经失效时关闭 SFTP 通道会报错，继续关闭 SSH 传输层即可。
     } finally {
-      await _client.close();
+      try {
+        await _client.close();
+      } catch (_) {
+        // 释放底层资源失败不需要再抛给界面。
+      }
     }
   }
 }

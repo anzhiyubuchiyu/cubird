@@ -80,7 +80,7 @@ void main() {
     await _pumpFrame(tester);
     await tester.tap(find.text('帮助'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(MenuItemButton, '关于 Notemark'), findsOneWidget);
+    expect(find.widgetWithText(MenuItemButton, '关于 Cubird'), findsOneWidget);
     expect(find.widgetWithText(MenuItemButton, '键盘快捷键'), findsOneWidget);
     expect(find.text('开源许可'), findsNothing);
     expect(find.text('查看许可'), findsNothing);

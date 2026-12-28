@@ -127,6 +127,19 @@ else()
   message(FATAL_ERROR "Pi worker executable is missing: ${NOTEMARK_PI_WORKER_EXE}")
 endif()
 
+# Pi CLI 启动器以轻量真实文件随安装包分发，运行时复用 notemark_pi_worker SEA。
+# 发布构建会先由 packages/notemark_pi_worker/scripts/build-pi-cli.mjs 生成该目录；
+# 同步前先移除旧目录，避免增量构建残留历史文件。
+set(NOTEMARK_PI_CLI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../packages/notemark_pi_worker/dist/notemark_pi_cli")
+if(EXISTS "${NOTEMARK_PI_CLI_DIR}")
+  install(CODE "if(CMAKE_INSTALL_CONFIG_NAME MATCHES \"^([Rr][Ee][Ll][Ee][Aa][Ss][Ee])$\")\n  file(REMOVE_RECURSE \"${INSTALL_BUNDLE_LIB_DIR}/notemark_pi_cli\")\nendif()"
+    COMPONENT Runtime)
+  install(DIRECTORY "${NOTEMARK_PI_CLI_DIR}/"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}/notemark_pi_cli"
+    COMPONENT Runtime
+    CONFIGURATIONS Release)
+endif()
+
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)

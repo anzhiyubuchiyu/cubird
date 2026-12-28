@@ -1,5 +1,5 @@
 /**
- * Notemark IPC 消息与 Pi 消息之间的转换。
+ * Cubird IPC 消息与 Pi 消息之间的转换。
  *
  * Pi 侧消息类型来自 @earendil-works/pi-ai；宿主侧消息是 Dart 的 AssistantMessage 序列化结果。
  * 只有 adapter 边界需要这些转换，canonical 上下文由 Pi 的 SessionManager 维护。

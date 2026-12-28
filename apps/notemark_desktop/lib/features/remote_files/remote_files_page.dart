@@ -22,9 +22,38 @@ class RemoteFilesPage extends ConsumerStatefulWidget {
   ConsumerState<RemoteFilesPage> createState() => _RemoteFilesPageState();
 }
 
-class _RemoteFilesPageState extends ConsumerState<RemoteFilesPage> {
+class _RemoteFilesPageState extends ConsumerState<RemoteFilesPage>
+    with WidgetsBindingObserver {
   /// 是否有外部文件正悬停在浏览器上：用一圈描边提示「松手即上传」。
   bool _dragging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // 页面重新打开时补一次探测：离开期间计时器可能被系统挂起，旧连接
+    // 是否还有效不能等到用户下一次操作才确认。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        ref.read(remoteFilesWorkspaceProvider.notifier).checkConnection(),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    unawaited(
+      ref.read(remoteFilesWorkspaceProvider.notifier).checkConnection(),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -125,14 +154,16 @@ class _RemoteFilesPageState extends ConsumerState<RemoteFilesPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            _browserToolbar(context, session, theme, scheme),
+            if (state.link != RemoteLinkState.connected)
+              _linkBanner(context, state),
+            _browserToolbar(context, session, state, theme, scheme),
             Divider(
               height: 1,
               color: scheme.onSurface.withValues(
                 alpha: theme.brightness == Brightness.light ? 0.07 : 0.06,
               ),
             ),
-            _breadcrumbs(context, session, theme, scheme),
+            _breadcrumbs(context, session, state, theme, scheme),
             Divider(
               height: 1,
               color: scheme.onSurface.withValues(
@@ -140,37 +171,44 @@ class _RemoteFilesPageState extends ConsumerState<RemoteFilesPage> {
               ),
             ),
             Expanded(
-              // 目录切换与刷新结果交叉淡入：数据到达才换内容，逐帧进度不参与切换。
-              child: NotemarkFadeSwitcher(
-                alignment: Alignment.topCenter,
-                child: KeyedSubtree(
-                  key: ValueKey<String>(
-                    '${session.path}|${state.loadingEntries || session.loading}|'
-                    '${session.entries.length}',
-                  ),
-                  child: RemoteEntryTable(
-                    entries: session.entries,
-                    loading: state.loadingEntries || session.loading,
-                    protocol: session.connection.protocol,
-                    currentPath: session.path,
-                    onOpenDirectory: (RemoteEntry entry) => unawaited(
-                      workspace.openPath(
-                        context,
-                        RemotePath.join(
-                          session.connection.protocol,
-                          session.path,
-                          entry.name,
+              // 链路失效期间保留已加载的目录内容，但阻断会打到旧客户端的操作。
+              child: AbsorbPointer(
+                absorbing: !state.linkUsable,
+                child: Opacity(
+                  opacity: state.linkUsable ? 1 : 0.55,
+                  // 目录切换与刷新结果交叉淡入：数据到达才换内容，逐帧进度不参与切换。
+                  child: NotemarkFadeSwitcher(
+                    alignment: Alignment.topCenter,
+                    child: KeyedSubtree(
+                      key: ValueKey<String>(
+                        '${session.path}|${state.loadingEntries || session.loading}|'
+                        '${session.entries.length}',
+                      ),
+                      child: RemoteEntryTable(
+                        entries: session.entries,
+                        loading: state.loadingEntries || session.loading,
+                        protocol: session.connection.protocol,
+                        currentPath: session.path,
+                        onOpenDirectory: (RemoteEntry entry) => unawaited(
+                          workspace.openPath(
+                            context,
+                            RemotePath.join(
+                              session.connection.protocol,
+                              session.path,
+                              entry.name,
+                            ),
+                          ),
                         ),
+                        onDownload: (RemoteEntry entry) =>
+                            unawaited(workspace.download(context, entry)),
+                        onDelete: (RemoteEntry entry) =>
+                            unawaited(workspace.delete(context, entry)),
+                        onCopyPath: (RemoteEntry entry) =>
+                            unawaited(workspace.copyPath(context, entry)),
+                        onOpenFile: (RemoteEntry entry) =>
+                            unawaited(workspace.download(context, entry)),
                       ),
                     ),
-                    onDownload: (RemoteEntry entry) =>
-                        unawaited(workspace.download(context, entry)),
-                    onDelete: (RemoteEntry entry) =>
-                        unawaited(workspace.delete(context, entry)),
-                    onCopyPath: (RemoteEntry entry) =>
-                        unawaited(workspace.copyPath(context, entry)),
-                    onOpenFile: (RemoteEntry entry) =>
-                        unawaited(workspace.download(context, entry)),
                   ),
                 ),
               ),
@@ -181,15 +219,51 @@ class _RemoteFilesPageState extends ConsumerState<RemoteFilesPage> {
     );
   }
 
+  /// 链路失效横幅：展示掉线原因与自动重连进度，并提供手动重连接口。
+  Widget _linkBanner(BuildContext context, RemoteFilesWorkspaceState state) {
+    final bool reconnecting = state.link == RemoteLinkState.reconnecting;
+    final RemoteFilesWorkspace workspace = ref.read(
+      remoteFilesWorkspaceProvider.notifier,
+    );
+    final String message = reconnecting
+        ? '${state.linkMessage ?? '正在重新连接…'}'
+              '${state.reconnectAttempt > 0 ? '（第 ${state.reconnectAttempt} 次尝试）' : ''}'
+        : '${state.linkMessage ?? '与远端的连接已失效。'}'
+              '重新连接会保留当前目录与浏览记录。';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.md,
+        0,
+      ),
+      child: NotemarkBanner(
+        tone: reconnecting ? NotemarkTone.warning : NotemarkTone.danger,
+        icon: LucideIcon(reconnecting ? 'loader-circle' : 'unlink', size: 15),
+        title: reconnecting ? '连接已断开，正在自动重连' : '连接已断开',
+        message: message,
+        action: reconnecting
+            ? null
+            : TextButton(
+                key: const ValueKey<String>('remote-link-reconnect'),
+                onPressed: () => unawaited(workspace.reconnect(context)),
+                child: const Text('重新连接'),
+              ),
+      ),
+    );
+  }
+
   Widget _browserToolbar(
     BuildContext context,
     RemoteSession session,
+    RemoteFilesWorkspaceState state,
     ThemeData theme,
     ColorScheme scheme,
   ) {
     final RemoteFilesWorkspace workspace = ref.read(
       remoteFilesWorkspaceProvider.notifier,
     );
+    final bool usable = state.linkUsable;
     return Container(
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
@@ -226,30 +300,43 @@ class _RemoteFilesPageState extends ConsumerState<RemoteFilesPage> {
               ],
             ),
           ),
+          _RemoteLinkBadge(link: state.link, attempt: state.reconnectAttempt),
+          const SizedBox(width: AppSpacing.sm),
           _toolbarButton(
             icon: 'arrow-up',
             tooltip: '上级目录',
-            onPressed: () => unawaited(
-              workspace.openPath(
-                context,
-                RemotePath.parent(session.connection.protocol, session.path),
-              ),
-            ),
+            onPressed: usable
+                ? () => unawaited(
+                    workspace.openPath(
+                      context,
+                      RemotePath.parent(
+                        session.connection.protocol,
+                        session.path,
+                      ),
+                    ),
+                  )
+                : null,
           ),
           _toolbarButton(
             icon: 'refresh-cw',
             tooltip: '刷新',
-            onPressed: () => unawaited(workspace.refresh(context)),
+            onPressed: usable
+                ? () => unawaited(workspace.refresh(context))
+                : null,
           ),
           _toolbarButton(
             icon: 'folder-plus',
             tooltip: '新建目录',
-            onPressed: () => unawaited(workspace.createDirectory(context)),
+            onPressed: usable
+                ? () => unawaited(workspace.createDirectory(context))
+                : null,
           ),
           _toolbarButton(
             icon: 'upload',
             tooltip: '上传文件',
-            onPressed: () => unawaited(workspace.upload(context)),
+            onPressed: usable
+                ? () => unawaited(workspace.upload(context))
+                : null,
           ),
           const SizedBox(width: AppSpacing.sm),
           OutlinedButton(
@@ -267,7 +354,7 @@ class _RemoteFilesPageState extends ConsumerState<RemoteFilesPage> {
   Widget _toolbarButton({
     required String icon,
     required String tooltip,
-    required VoidCallback onPressed,
+    required VoidCallback? onPressed,
   }) {
     return IconButton(
       tooltip: tooltip,
@@ -285,12 +372,14 @@ class _RemoteFilesPageState extends ConsumerState<RemoteFilesPage> {
   Widget _breadcrumbs(
     BuildContext context,
     RemoteSession session,
+    RemoteFilesWorkspaceState state,
     ThemeData theme,
     ColorScheme scheme,
   ) {
     final RemoteFilesWorkspace workspace = ref.read(
       remoteFilesWorkspaceProvider.notifier,
     );
+    final bool usable = state.linkUsable;
     final List<RemotePathSegment> segments = RemotePath.segmentsOf(
       session.connection.protocol,
       session.path,
@@ -307,7 +396,7 @@ class _RemoteFilesPageState extends ConsumerState<RemoteFilesPage> {
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints.tightFor(width: 28, height: 28),
             padding: EdgeInsets.zero,
-            onPressed: session.canGoBack
+            onPressed: session.canGoBack && usable
                 ? () => unawaited(workspace.goBack(context))
                 : null,
             icon: const LucideIcon('arrow-left', size: 15),
@@ -340,6 +429,7 @@ class _RemoteFilesPageState extends ConsumerState<RemoteFilesPage> {
                       label: segments[index].label,
                       path: segments[index].path,
                       current: index == segments.length - 1,
+                      enabled: usable,
                       theme: theme,
                       scheme: scheme,
                     ),
@@ -359,11 +449,12 @@ class _RemoteFilesPageState extends ConsumerState<RemoteFilesPage> {
     required String label,
     required String path,
     required bool current,
+    required bool enabled,
     required ThemeData theme,
     required ColorScheme scheme,
   }) {
     return InkWell(
-      onTap: current
+      onTap: current || !enabled
           ? null
           : () => unawaited(workspace.openPath(context, path)),
       borderRadius: BorderRadius.circular(AppRadius.sm),
@@ -382,6 +473,60 @@ class _RemoteFilesPageState extends ConsumerState<RemoteFilesPage> {
             fontFamilyFallback: current ? null : NotemarkTheme.monoFallback,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 工具栏上的链路状态：已连接 / 重连中 / 已断开。
+class _RemoteLinkBadge extends StatelessWidget {
+  const _RemoteLinkBadge({required this.link, required this.attempt});
+
+  final RemoteLinkState link;
+  final int attempt;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final bool light = theme.brightness == Brightness.light;
+    final (Color color, String label) = switch (link) {
+      RemoteLinkState.connected => (
+        light ? AppPalette.lightSuccess : AppPalette.darkSuccess,
+        '已连接',
+      ),
+      RemoteLinkState.reconnecting => (
+        scheme.tertiary,
+        attempt > 0 ? '重连中 · 第 $attempt 次' : '重连中',
+      ),
+      RemoteLinkState.interrupted => (scheme.error, '连接已断开'),
+    };
+    return Tooltip(
+      message: switch (link) {
+        RemoteLinkState.connected => '远端连接正常',
+        RemoteLinkState.reconnecting => '远端连接已断开，正在自动重连',
+        RemoteLinkState.interrupted => '远端连接已断开，可点击「重新连接」',
+      },
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (link == RemoteLinkState.reconnecting)
+            SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(strokeWidth: 1.6, color: color),
+            )
+          else
+            NotemarkStatusDot(color: color, size: 7),
+          const SizedBox(width: AppSpacing.xs),
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
     );
   }

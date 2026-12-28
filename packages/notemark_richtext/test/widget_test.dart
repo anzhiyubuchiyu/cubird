@@ -209,8 +209,8 @@ void main() {
     );
     await tester.pump();
 
-    // 2×2 合并左上两个单元格后，只剩三个可编辑单元格。
-    expect(find.byType(TextField), findsNWidgets(3));
+    // 2×2 合并左上两个单元格后，只剩三个可编辑单元格，另有一个末尾空段落输入框。
+    expect(find.byType(TextField), findsNWidgets(4));
     expect(find.text('合并'), findsOneWidget);
     expect(find.text('拆分'), findsOneWidget);
   });
@@ -234,7 +234,7 @@ void main() {
     await tester.pump();
 
     final Finder fields = find.byType(TextField);
-    expect(fields, findsNWidgets(4));
+    expect(fields, findsNWidgets(5));
     // 单击两个单元格只移动输入光标，不产生合并范围：此时点「合并」不生效。
     await tester.tap(fields.at(0));
     await tester.pump();
@@ -262,12 +262,12 @@ void main() {
     table = controller.document.blockById('t1')! as TableBlockNode;
     expect(table.table.cellAt(0, 0).colSpan, 2);
     expect(table.table.cellAt(0, 0).rowSpan, 2);
-    expect(find.byType(TextField), findsOneWidget);
-    await tester.tap(find.byType(TextField));
+    expect(find.byType(TextField), findsNWidgets(2));
+    await tester.tap(find.byType(TextField).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('拆分'));
     await tester.pumpAndSettle();
-    expect(find.byType(TextField), findsNWidgets(4));
+    expect(find.byType(TextField), findsNWidgets(5));
   });
 
   testWidgets('重新装载文档时收起旧菜单，不向新文档派发操作', (tester) async {
@@ -381,7 +381,7 @@ void main() {
     await tester.pump();
 
     final Finder fields = find.byType(TextField);
-    expect(fields, findsNWidgets(3));
+    expect(fields, findsNWidgets(4));
     final Offset start = tester.getTopLeft(fields.at(0)) + const Offset(8, 4);
     final Offset end = tester.getTopLeft(fields.at(2)) + const Offset(20, 4);
 
@@ -710,7 +710,7 @@ void main() {
       await tester.pump();
       expect(
         (swap ? second : first).document.blocks.items.map((b) => b.plainText),
-        ['改动', '第二段'],
+        ['改动', '第二段', ''],
       );
     });
   }
@@ -1202,7 +1202,8 @@ void main() {
 
     expect(controller.selection.start.blockIndex, 0);
     expect(controller.selection.start.offset, 0);
-    expect(controller.selection.end.blockIndex, 1);
+    expect(controller.selection.end.blockIndex, 2);
+    expect(controller.selection.end.offset, 0);
     expect(
       controller.selectedText().replaceAll(String.fromCharCode(10), ''),
       '第一段第二段',

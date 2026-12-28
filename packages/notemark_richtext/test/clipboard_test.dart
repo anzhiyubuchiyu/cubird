@@ -68,9 +68,9 @@ void main() {
     controller.setCaret(0, 0);
     expect(controller.pasteBlocksPayload(payload), isTrue);
     expect(controller.document.plainText, 'alpha\npha\nbeta\nga\nbeta\ngamma');
-    expect(controller.document.blocks.length, 6);
+    expect(controller.document.blocks.length, 7);
     final Set<String> ids = controller.document.blockIds.toSet();
-    expect(ids.length, 6);
+    expect(ids.length, 7);
     expect(ids.intersection(originalIds), originalIds);
   });
 
@@ -89,7 +89,7 @@ void main() {
 
     expect(controller.pasteBlocksPayload('普通文本'), isFalse);
     expect(controller.pasteBlocksPayload('{"kind":"other"}'), isFalse);
-    expect(controller.document.blocks.length, 3);
+    expect(controller.document.blocks.length, 4);
 
     controller.readOnly = true;
     expect(controller.pasteBlocksPayload(payload), isFalse);
@@ -97,7 +97,7 @@ void main() {
       controller.pasteBlocks(<BlockNode>[TextBlockNode(id: 'tmp')]),
       isFalse,
     );
-    expect(controller.document.blocks.length, 3);
+    expect(controller.document.blocks.length, 4);
   });
 
   test('HTML 往返可粘贴为块', () {
@@ -183,7 +183,7 @@ void main() {
     final String cut = controller.cutSelection();
     expect(cut, 'pha\nbeta\nga');
     expect(controller.document.plainText, 'almma');
-    expect(controller.document.blocks.length, 1);
+    expect(controller.document.blocks.length, 2);
   });
 
   test('toMarkdown 导出整篇 Markdown 源码', () {

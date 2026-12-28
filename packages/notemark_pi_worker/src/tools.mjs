@@ -22,7 +22,7 @@ export function registeredGroupOf(tool) {
     ? name.slice(HOST_NAMESPACE.length) : '';
 }
 
-/** Pi 负责按相关性检索。整组加载只处理本会话授权的 NoteMark 命名空间。 */
+/** Pi 负责按相关性检索。整组加载只处理本会话授权的 Cubird 命名空间。 */
 export function groupToolDefinition(pi, hostNames) {
   return {
     name: GROUP_TOOL,

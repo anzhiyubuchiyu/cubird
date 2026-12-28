@@ -49,7 +49,7 @@ Future<void> main(List<String> args) async {
             model: current.model,
             messages: const [],
             maxTokens: 256,
-            systemPrompt: '你是 NoteMark 助手。',
+            systemPrompt: '你是 Cubird 助手。',
             tools: availableDesktopTools(current),
           ),
           session: AssistantPiSessionRef(

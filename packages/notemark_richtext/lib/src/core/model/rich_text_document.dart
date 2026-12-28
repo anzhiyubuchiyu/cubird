@@ -1,4 +1,5 @@
 import 'block_node.dart';
+import 'block_type.dart';
 import 'comment_model.dart';
 
 /// 解码时记下的一块 Markdown 原文。
@@ -152,6 +153,47 @@ class RichTextDocument {
 
   int get length => blocks.length;
 
+  /// 是否是末尾固定保留的空段落。
+  ///
+  /// 只有普通段落且没有文字才算保留行；列表、引用等空块是用户内容，
+  /// 后面仍会额外保留一行空段落。
+  static bool isTrailingBlankParagraph(BlockNode block) =>
+      block is TextBlockNode &&
+      block.type == BlockType.paragraph &&
+      block.plainText.isEmpty;
+
+  /// 让文档末尾恰好保留一个空段落，作为始终可落点的最后一行。
+  ///
+  /// 连续的尾部空段落彰显为一个：再多也只是一个可落点的空行，不会因为
+  /// 回车叠出多行空白；已经以空段落结尾时原样返回（保留对象身份）；
+  /// 空白文档补成只有一个空段落；其余情况在末尾追加一个空段落。
+  RichTextDocument ensureTrailingBlankParagraph() {
+    final List<BlockNode> items = blocks.items;
+    if (items.isEmpty) {
+      return copyWith(blocks: PersistentBlockList.empty());
+    }
+    int end = items.length;
+    while (end >= 2 &&
+        isTrailingBlankParagraph(items[end - 1]) &&
+        isTrailingBlankParagraph(items[end - 2])) {
+      end -= 1;
+    }
+    final List<BlockNode> trimmed = end == items.length
+        ? items
+        : items.sublist(0, end);
+    if (isTrailingBlankParagraph(trimmed.last)) {
+      return end == items.length
+          ? this
+          : copyWith(blocks: PersistentBlockList(trimmed));
+    }
+    return copyWith(
+      blocks: PersistentBlockList(<BlockNode>[
+        ...trimmed,
+        TextBlockNode(id: BlockIds.next()),
+      ]),
+    );
+  }
+
   List<CommentModel> commentsForBlock(String blockId) => <CommentModel>[
     for (final CommentModel comment in comments)
       if (comment.blockId == blockId) comment,
@@ -168,8 +210,13 @@ class RichTextDocument {
 
   int indexOfBlockId(String id) => blocks.indexOf(id);
 
-  String get plainText =>
-      blocks.items.map((BlockNode block) => block.plainText).join('\n');
+  String get plainText {
+    final List<BlockNode> items = blocks.items;
+    final int end = items.isNotEmpty && isTrailingBlankParagraph(items.last)
+        ? items.length - 1
+        : items.length;
+    return items.take(end).map((BlockNode block) => block.plainText).join('\n');
+  }
 
   RichTextDocument copyWith({
     PersistentBlockList? blocks,

@@ -262,7 +262,7 @@ class _AssistantCapabilitySettingsViewState
               vertical: AppSpacing.md,
             ),
             child: Text(
-              '还没有额外技能文件夹。全局技能来自 Notemark 数据目录的 skills 文件夹；'
+              '还没有额外技能文件夹。全局技能来自 Cubird 数据目录的 skills 文件夹；'
               '工作区里的技能目录随会话自动生效，不需要在这里配置。',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: scheme.onSurfaceVariant,

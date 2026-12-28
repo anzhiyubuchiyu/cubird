@@ -38,7 +38,7 @@ Pi worker 以单一可执行文件随程序发布到 `Release/notemark_pi_worker
 pwsh -File installer\build-installer.ps1
 ```
 
-脚本默认先执行发布构建，再从 `pubspec.yaml` 取版本号，产物为 `dist\Notemark-<版本>-setup.exe`。已有 Release 时加 `-SkipBuild` 只重编安装包。安装按当前用户进行，不需要管理员权限，卸载保留用户数据。
+脚本默认先执行发布构建，再从 `pubspec.yaml` 取版本号，产物为 `dist\Cubird-<版本>-setup.exe`。已有 Release 时加 `-SkipBuild` 只重编安装包。安装按当前用户进行，不需要管理员权限，卸载保留用户数据。
 
 测试：
 

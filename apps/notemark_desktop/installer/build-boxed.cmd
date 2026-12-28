@@ -1,5 +1,5 @@
 @echo off
-REM Build the single-file Notemark executable with PowerShell 7.
+REM Build the single-file Cubird executable with PowerShell 7.
 REM The .ps1 files are UTF-8 without BOM and contain Chinese text; Windows
 REM PowerShell 5.1 cannot parse them, so pwsh is required.
 setlocal

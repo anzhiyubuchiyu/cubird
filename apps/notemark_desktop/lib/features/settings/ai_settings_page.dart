@@ -171,7 +171,7 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
   Future<void> _exportProfiles() async {
     final Map<String, dynamic> data = await _service.exportProfilesJson();
     final FileSaveLocation? location = await getSaveLocation(
-      suggestedName: 'notemark-ai-profiles.json',
+      suggestedName: 'cubird-ai-profiles.json',
       acceptedTypeGroups: <XTypeGroup>[
         const XTypeGroup(label: 'AI 配置 JSON', extensions: <String>['json']),
       ],

@@ -4,7 +4,7 @@
 
 ## 现状
 
-项目为 Flutter 桌面端 Cubird / Notemark：21 个可导航入口、24 个 `*Page` 类，另有全局壳层与大量内嵌视图、对话框。已有 `notemark_design_system`（tokens / theme / components）、单一陶土主色、Lucide 线性图标，正文无装饰性 Emoji。基础较好，采用「先基座 → 再高频页 → 后长尾页」的分批策略，不推翻重做。
+项目为 Flutter 桌面端 Cubird：21 个可导航入口、24 个 `*Page` 类，另有全局壳层与大量内嵌视图、对话框。已有 `notemark_design_system`（tokens / theme / components）、单一陶土主色、Lucide 线性图标，正文无装饰性 Emoji。基础较好，采用「先基座 → 再高频页 → 后长尾页」的分批策略，不推翻重做。
 
 ## 全站体检摘要
 

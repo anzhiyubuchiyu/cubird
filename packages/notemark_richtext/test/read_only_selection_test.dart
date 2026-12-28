@@ -193,7 +193,7 @@ void main() {
 
     await _dragAcrossItems(tester);
 
-    expect(controller.document.blocks.length, 2);
+    expect(controller.document.blocks.length, 3);
     expect(controller.document.blockAt(0).plainText, '第一条列表项');
     expect(controller.document.blockAt(1).plainText, '第二条列表项');
   });

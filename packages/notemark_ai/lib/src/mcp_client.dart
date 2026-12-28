@@ -588,7 +588,7 @@ class AssistantMcpClient {
       <String, dynamic>{
         'protocolVersion': supportedProtocolVersions.first,
         'capabilities': clientCapabilities,
-        'clientInfo': <String, dynamic>{'name': 'Notemark', 'version': '1.0.0'},
+        'clientInfo': <String, dynamic>{'name': 'Cubird', 'version': '1.0.0'},
       },
     );
     final String version = (result['protocolVersion'] as String?) ?? '';

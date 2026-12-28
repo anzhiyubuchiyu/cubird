@@ -83,7 +83,7 @@ void main() {
   test('跨空间技能根取数据目录，不读用户主目录与进程启动目录', () {
     final ({AssistantService service, Directory root}) env = createService();
     final List<String> roots = env.service.skillRoots.map(_norm).toList();
-    // 技能与提示词模板都收在 Notemark 数据目录内，应用之间互不干扰。
+    // 技能与提示词模板都收在 Cubird 数据目录内，应用之间互不干扰。
     expect(
       roots,
       contains(_norm(p.join(env.root.path, 'skills'))),

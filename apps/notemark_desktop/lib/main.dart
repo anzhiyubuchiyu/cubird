@@ -19,6 +19,7 @@ import 'features/library/theme_library.dart';
 import 'features/workbench/workbench_controller.dart';
 import 'features/workbench/workbench_layout_template_store.dart';
 import 'features/workbench/workbench_session_store.dart';
+import 'infrastructure/boxed_pi_cli_installer.dart';
 import 'infrastructure/custom_font_service.dart';
 import 'infrastructure/data_directory_lock.dart';
 import 'infrastructure/loopback_single_instance.dart';
@@ -57,6 +58,10 @@ void _installDebugErrorLog(AppEnvironment environment) {
 }
 
 Future<void> main(List<String> arguments) async {
+  if (Platform.isWindows && arguments.contains('--cleanup-pi-cli')) {
+    final bool ok = await BoxedPiCliInstaller.removeInstalled();
+    exit(ok ? 0 : 1);
+  }
   WidgetsFlutterBinding.ensureInitialized();
   final Stopwatch startup = Stopwatch()..start();
   final AppEnvironment environment = resolveEnvironment(arguments);
@@ -156,6 +161,15 @@ Future<void> _runMainWindow(
     ),
   );
 
+  // boxed 单文件版在后台释放外置 Pi CLI 并同步当前用户 PATH；安装版直接跳过。
+  if (Platform.isWindows) {
+    unawaited(
+      BoxedPiCliInstaller.ensureInstalledIfBoxed(
+        onDiagnostic: (String message) => diagnostics.info('[pi-cli] $message'),
+      ),
+    );
+  }
+
   // 引用持有，保证进程生命周期内锁与单实例不被回收。
   diagnostics.info(
     '[startup] ready',
@@ -194,7 +208,7 @@ Color _startupWindowBackground(AppSettings settings) {
 Future<void> _configureWindow(
   AppEnvironment environment, {
   String geometryFileName = 'window-geometry.json',
-  String title = 'Notemark',
+  String title = 'Cubird',
   double defaultWidth = WindowGeometry.defaultWidth,
   double defaultHeight = WindowGeometry.defaultHeight,
   Color? backgroundColor,
@@ -408,7 +422,7 @@ class _BootstrapFailureApp extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 const Text(
-                  'Notemark 启动失败',
+                  'Cubird 启动失败',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 8),

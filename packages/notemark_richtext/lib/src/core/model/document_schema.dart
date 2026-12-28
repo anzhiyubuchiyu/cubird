@@ -36,7 +36,9 @@ class DocumentSchema {
       }
       normalized.add(block);
     }
-    return document.copyWith(blocks: PersistentBlockList(normalized));
+    return document
+        .copyWith(blocks: PersistentBlockList(normalized))
+        .ensureTrailingBlankParagraph();
   }
 
   void validate(RichTextDocument document) {

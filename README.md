@@ -63,7 +63,7 @@ Cubird 的 AGENT 由 **Pi 运行时（`notemark_pi_worker`）** 与 **Dart 宿�
 - **知识组织与全局检索**：多级知识库目录、单根笔记、按项目与标签组织的待办、链接集、双链图谱、附件引用扫描与未引用清理、回收站（软删除可按原位置恢复）；全局搜索与 `Ctrl+K` 命令面板秒达页面与内容。
 - **三栏分屏多标签工作台**：最多三栏水平/垂直嵌套分屏，支持跨栏拖拽、固定标签、关闭重开（`Ctrl+Shift+T`）、`Ctrl+Tab` 循环切换与 `Ctrl+1..9` 定位。
 - **Windows ConPTY 真终端**：支持 PowerShell、CMD、WSL 与 SSH（密码 / 密钥 / Agent 认证，口令独立存系统安全存储），VT 屏幕模型完整支持 vim、less、Claude Code 等全屏程序；AI 控制期间支持一键「接管」或「断开 AI 关联」。
-- **本地与远程文件管理**：左侧目录树浏览与编辑本地文本/Markdown 文件；内置独立 **远程文件** 模块，支持 **SFTP / FTP / SMB** 连接管理、主机指纹信任校验、传输队列与拖拽上传。
+- **本地与远程文件管理**：左侧目录树浏览与编辑本地文本/Markdown 文件；内置独立 **远程文件** 模块，支持 **SFTP / FTP / SMB** 连接管理、主机指纹信任校验、连接保活与断线自动重连、传输队列与拖拽上传。
 - **数据迁移与外观定制**：支持 MD / TXT / JSONL / 含附件便携 ZIP 导入导出与空间备份恢复；内置明暗主题与主题库（支持自定义主题 JSON 导入导出与自定义字体），提供系统托盘、桌面通知、单实例与数据目录锁。
 
 ## 界面预览
@@ -91,7 +91,7 @@ Cubird 的 AGENT 由 **Pi 运行时（`notemark_pi_worker`）** 与 **Dart 宿�
 | 安全存储 | `flutter_secure_storage` + 加密凭据库 |
 | 远程协议 | `dartssh2`（SSH / SFTP）、`ftpconnect`（FTP）及 SMB 客户端 |
 | 富文本与导出 | 自研块级编辑内核、`flutter_math_fork`、代码高亮、原生 Mermaid 渲染、`pdf` / `printing`、DOCX 导出 |
-| AI 与代码索引 | Node 子进程 `notemark_pi_worker`（`@earendil-works/pi-coding-agent`、`@earendil-works/pi-ai` 经私有 stdio IPC）+ `codebase-memory-mcp` v0.12.1 |
+| AI 与代码索引 | Node 子进程 `notemark_pi_worker`（`@earendil-works/pi-coding-agent`、`@earendil-works/pi-ai` 经私有 stdio IPC，单文件 SEA 同时内嵌官方 Pi CLI 运行时）+ 轻量 Pi CLI 启动器（`notemark_pi_cli\pi.exe` 与 `pi.cmd`，供 `magpie` 等独立网关识别 `~/.pi/agent` 配置）+ `codebase-memory-mcp` v0.12.1 |
 
 ### 仓库结构与分层
 
@@ -162,23 +162,24 @@ $env:NOTEMARK_AI_DATA_ROOT = "D:\CubirdAiConfig"
 
 #### 构建与打包
 
-发布构建会同时打包单文件 **Pi worker**（内嵌 Node 运行时、worker bundle、`quickjs.wasm`、`photon_rs_bg.wasm`）与 **Codebase Memory MCP v0.12.1**（CMake 校验 SHA-256 后解包到 `notemark_codebase\`，无需另装引擎或改 `PATH`）。`notemark_desktop.exe` **不能单独拷走分发**。
+发布构建会同时打包单文件 **Pi worker / CLI 运行时**（`notemark_pi_worker.exe` 内嵌 Node 运行时、worker/CLI 双入口 bundle、`quickjs.wasm`、`photon_rs_bg.wasm` 与 Pi CLI 静态资源）、轻量 **Pi CLI 启动器**（`notemark_pi_cli\pi.exe` 与 `pi.cmd`，共用 worker SEA 并默认读取 `~/.pi/agent`）与 **Codebase Memory MCP v0.12.1**（CMake 校验 SHA-256 后解包到 `notemark_codebase\`，无需另装引擎或改 `PATH`）。`notemark_desktop.exe` **不能单独拷走分发**。
 
 ```powershell
-# 一键构建并生成安装包 -> apps\notemark_desktop\dist\Notemark-<版本>-setup.exe
+# 一键构建并生成安装包 -> apps\notemark_desktop\dist\Cubird-<版本>-setup.exe
 apps\notemark_desktop\installer\build-installer.cmd
 
-# 一键构建并打包为单文件 -> apps\notemark_desktop\dist\Notemark-<版本>-boxed.exe
+# 一键构建并打包为单文件 -> apps\notemark_desktop\dist\Cubird-<版本>-boxed.exe
 apps\notemark_desktop\installer\build-boxed.cmd
 ```
 
 <details>
 <summary>手动发布构建、脚本参数与分发注意事项</summary>
 
-1. **手动组装单文件 Pi worker**（在 `packages\notemark_pi_worker` 下执行，修改 worker 后需重新构建）：
+1. **手动组装单文件 Pi worker 与 Pi CLI 启动器**（在 `packages\notemark_pi_worker` 下执行，修改 worker 或 Pi 依赖后需重新构建）：
 
    ```powershell
    node-runtime\node.exe scripts\build-sea.mjs dist\notemark_pi_worker.exe --node node-runtime\node.exe
+   node-runtime\node.exe scripts\build-pi-cli.mjs dist\notemark_pi_cli --worker dist\notemark_pi_worker.exe
    ```
 
 2. **带标识符混淆的 Flutter 发布构建**（在 `apps\notemark_desktop` 下执行，崩溃栈用 `build\symbols` 配合 `flutter symbolize` 还原）：
@@ -187,13 +188,14 @@ apps\notemark_desktop\installer\build-boxed.cmd
    flutter build windows --release --obfuscate --split-debug-info=build\symbols
    ```
 
-3. **产物与校验**：输出位于 `apps\notemark_desktop\build\windows\x64\runner\Release\`，打包脚本会校验 `app.so` 混淆标识、Pi worker 内嵌资源以及 `notemark_codebase\` 引擎、许可与内置技能文件，且拒绝混入未登记的 `notemark_*` 目录。
+3. **产物与校验**：输出位于 `apps\notemark_desktop\build\windows\x64\runner\Release\`，打包脚本会校验 `app.so` 混淆标识、Pi worker 内嵌资源、`notemark_pi_cli` 的 CLI 版本与运行文件，以及 `notemark_codebase\` 引擎、许可与内置技能文件，且拒绝混入未登记的 `notemark_*` 目录。
 4. **常用脚本参数**：
    - `build-installer.cmd -SkipBuild`：复用已带混淆构建的 Release 目录重新编译安装包。
    - `build-installer.cmd -IsccPath "<ISCC.exe 路径>"`：Inno Setup 不在默认位置时指定路径。
    - `build-boxed.cmd -SkipBuild [-ReleaseDir "<目录>"]`：仅复用现有 Release 目录打包为单文件（基于 Enigma Virtual Box，免费可商用；执行完整构建时 `-ReleaseDir` 无效）。
 5. **安装与分发说明**：
-   - 安装包按当前用户装到 `%LOCALAPPDATA%\Programs\Notemark`，无需管理员权限；卸载默认保留 `%APPDATA%\Notemark` 与 `%APPDATA%\com.notemark` 中的用户数据（卸载界面可显式勾选删除）。
+   - 安装包按当前用户装到 `%LOCALAPPDATA%\Programs\Cubird`，无需管理员权限；安装时默认把 `{app}\notemark_pi_cli` 加入当前用户 PATH 并记录到 `HKCU\Software\Notemark\PiCliPathEntry`（换目录升级或取消勾选时会先移除旧记录），供 `magpie` 等独立网关识别 `pi`（已运行的网关需重启后生效）。卸载时先移除对应 PATH 项并清理安装器注册表记录，卸载完成后可交互确认是否同时删除 `%APPDATA%\Notemark`、`%APPDATA%\com.notemark` 以及单文件版残留的 `%LOCALAPPDATA%\Notemark\pi-cli`（静默卸载默认全部保留）。
+   - 单文件 `boxed` 版在首次启动时后台将 `pi.exe`、`pi.cmd` 与 `notemark_pi_worker.exe` 释放到 `%LOCALAPPDATA%\Notemark\pi-cli`（按 SHA-256 清单幂等校验）并加入当前用户 PATH，供外部独立网关识别（已运行的网关需重启后生效）；可通过 `Cubird-<版本>-boxed.exe --cleanup-pi-cli` 移除该释放目录（父目录为空时一并清理）及对应 PATH 项。
    - 当前产物未签名，正式分发需配置代码签名证书（单文件版须在打包后再签名）；Inno Setup 6.5+ 商业分发前需确认其许可策略。
    - `flutter_windows.dll` 不可加 UPX 壳，`data\app.so` 为 ELF 格式，依靠 Dart 混淆保护；Enigma Virtual Box 并非加密保护。
 

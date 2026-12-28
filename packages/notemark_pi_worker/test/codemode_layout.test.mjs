@@ -27,7 +27,7 @@ const seaBuild = join(workerRoot, 'scripts', 'build-sea.mjs');
 test('构建脚本与启动器使用同一套资源名', async () => {
   const build = await readFileText(seaBuild);
   const boot = await readFileText(bootScript);
-  for (const asset of ['worker.mjs', 'worker.js', 'quickjs.wasm', 'photon_rs_bg.wasm']) {
+  for (const asset of ['worker.mjs', 'worker.js', 'quickjs.wasm', 'photon_rs_bg.wasm', 'pi-assets.json']) {
     assert.ok(build.includes(`'${asset}'`), `build-sea.mjs 缺少资源名 ${asset}`);
     assert.ok(boot.includes(`'${asset}'`), `sea-boot.cjs 缺少资源名 ${asset}`);
   }

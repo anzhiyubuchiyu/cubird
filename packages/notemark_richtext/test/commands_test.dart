@@ -32,13 +32,13 @@ void main() {
     controller.insertText('第一行');
     controller.enter();
     controller.insertText('第二行');
-    expect(controller.document.blocks.length, 2);
+    expect(controller.document.blocks.length, 3);
     expect(controller.document.blockAt(0).plainText, '第一行');
     expect(controller.document.blockAt(1).plainText, '第二行');
 
     controller.setCaret(1, 0);
     controller.deleteBackward();
-    expect(controller.document.blocks.length, 1);
+    expect(controller.document.blocks.length, 2);
     expect(controller.document.plainText, '第一行第二行');
   });
 
@@ -243,7 +243,7 @@ void main() {
   test('多行输入拆分为多个块', () {
     controller.setCaret(0, 0);
     controller.applyTextEdit('b1', '甲\n乙\n丙', caretOffset: 3);
-    expect(controller.document.blocks.length, 3);
+    expect(controller.document.blocks.length, 4);
     expect(controller.document.blockAt(0).plainText, '甲');
     expect(controller.document.blockAt(1).plainText, '乙');
     expect(controller.document.blockAt(2).plainText, '丙');
@@ -490,7 +490,7 @@ void main() {
     controller.applyTextEdit(secondId, '第二段');
     expect(controller.document.blockAt(0).plainText, '第一段');
 
-    expect(controller.moveBlockRange(from: 0, count: 1, to: 2), isTrue);
+    expect(controller.moveBlockRange(from: 0, count: 1, to: 1), isTrue);
     expect(controller.document.blockAt(0).plainText, '第二段');
     expect(controller.document.blockAt(1).plainText, '第一段');
   });
@@ -621,7 +621,7 @@ void main() {
     controller.insertTextBlockAtSelection();
     final String thirdId = controller.document.blockAt(2).id;
     controller.applyTextEdit(thirdId, '第三段');
-    expect(controller.document.blocks.length, 3);
+    expect(controller.document.blocks.length, 4);
 
     controller.setSelection(
       const DocumentSelection(DocumentPosition(0, 1), DocumentPosition(2, 2)),
@@ -630,7 +630,7 @@ void main() {
 
     final String cut = controller.cutSelection();
     expect(cut, '一段\n第二段\n第三');
-    expect(controller.document.blocks.length, 1);
+    expect(controller.document.blocks.length, 2);
     expect(controller.document.plainText, '第段');
   });
 
