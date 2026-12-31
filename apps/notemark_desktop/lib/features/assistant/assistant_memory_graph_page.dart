@@ -7,6 +7,7 @@ import 'package:notemark_application/notemark_application.dart';
 import 'package:notemark_core/notemark_core.dart';
 import 'package:notemark_design_system/notemark_design_system.dart';
 
+import '../settings/ai_display_helpers.dart';
 import 'codebase_graph.dart';
 import 'assistant_memory_graph_2d.dart';
 import 'assistant_memory_graph_details.dart';
@@ -106,6 +107,9 @@ class _AssistantMemoryGraphPageState
   /// 项目认知来源始终呈现 3D 空间关系画布，切回记忆时恢复这里的用户选择。
   _GraphViewMode _viewMode = _GraphViewMode.spatial;
 
+  /// 左侧对象目录的种类过滤；空串表示全部。
+  String _kindFilter = '';
+
   @override
   void initState() {
     super.initState();
@@ -145,6 +149,7 @@ class _AssistantMemoryGraphPageState
       _detach();
       _projectId = projectId;
       _selectedId = null;
+      _kindFilter = '';
       _cognition = null;
       _cognitionRequest = null;
       _cognitionError = null;
@@ -765,7 +770,21 @@ class _AssistantMemoryGraphPageState
         ? AssistantGraphLens.memory
         : _lens;
     final _GraphViewMode viewMode = _viewModeFor(lens);
-    final List<AssistantMemoryGraphNode> items = projection.browse(lens: lens);
+    final List<AssistantMemoryGraphNode> allItems = projection.browse(lens: lens);
+    final List<AssistantMemoryGraphNode> items = lens == AssistantGraphLens.memory && _kindFilter.isNotEmpty
+        ? allItems
+              .where((AssistantMemoryGraphNode n) => n.kind == _kindFilter)
+              .toList()
+        : allItems;
+    final List<AssistantMemoryGraphNode> directoryNodes = projection
+        .browse(query: _search.text, lens: lens)
+        .where(
+          (AssistantMemoryGraphNode n) =>
+              lens != AssistantGraphLens.memory ||
+              _kindFilter.isEmpty ||
+              n.kind == _kindFilter,
+        )
+        .toList();
     final AssistantMemoryGraphNode? selected = projection.byId[_selectedId];
     final bool focused = selected != null;
     // 标题：没有选中项时是全图总览，选中后显示该节点在归属链上的层级。
@@ -878,8 +897,8 @@ class _AssistantMemoryGraphPageState
                     AppSpacing.md,
                     AppSpacing.sm,
                   ),
-                  child: Text(
-                    '画布 ${canvas.nodes.length} 个对象 · ${canvas.edges.length} 条关系 · 目录 ${items.length} 个对象',
+                  child: NotemarkNumeric(
+                    '画布 ${canvas.nodes.length} 对象 · ${canvas.edges.length} 关系 · 目录 ${items.length}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
@@ -934,6 +953,52 @@ class _AssistantMemoryGraphPageState
                             ),
                           ),
                         ),
+                        if (_pendingProposals > 0) ...<Widget>[
+                          const SizedBox(width: AppSpacing.xs),
+                          TextButton.icon(
+                            key: const ValueKey<String>(
+                              'memory-graph-proposals-badge',
+                            ),
+                            onPressed: () => unawaited(_openProposals()),
+                            style: TextButton.styleFrom(
+                              foregroundColor: theme.colorScheme.primary,
+                              backgroundColor: theme.colorScheme.primary
+                                  .withValues(alpha: 0.10),
+                              minimumSize: const Size(0, 30),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.sm,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.sm,
+                                ),
+                              ),
+                            ),
+                            icon: NotemarkStatusDot(
+                              color: theme.colorScheme.primary,
+                              size: 6,
+                            ),
+                            label: NotemarkNumeric('审校 $_pendingProposals'),
+                          ),
+                        ],
+                        if (wide && _spaceId != null) ...<Widget>[
+                          const SizedBox(width: AppSpacing.xs),
+                          TextButton(
+                            key: const ValueKey<String>(
+                              'memory-graph-pages-btn',
+                            ),
+                            onPressed: () => unawaited(_openPages()),
+                            style: TextButton.styleFrom(
+                              foregroundColor:
+                                  theme.colorScheme.onSurfaceVariant,
+                              minimumSize: const Size(0, 30),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.sm,
+                              ),
+                            ),
+                            child: const Text('活文档'),
+                          ),
+                        ],
                         if (!wide) ...<Widget>[
                           const SizedBox(width: AppSpacing.xs),
                           _iconAction(
@@ -990,80 +1055,134 @@ class _AssistantMemoryGraphPageState
                   children: <Widget>[
                     if (wide) ...<Widget>[
                       SizedBox(
-                        width: 208,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: <Widget>[
-                            Padding(
-                              padding: const EdgeInsets.all(AppSpacing.md),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  Text(
-                                    '对象目录',
-                                    style: theme.textTheme.titleSmall,
-                                  ),
-                                  const SizedBox(height: AppSpacing.sm),
-                                  TextField(
-                                    controller: _search,
-                                    decoration: InputDecoration(
-                                      hintText:
-                                          lens == AssistantGraphLens.cognition
-                                          ? '搜索路径或符号'
-                                          : '搜索对象',
-                                      prefixIconConstraints:
-                                          BoxConstraints.tightFor(
-                                            width: 32,
-                                            height: 32,
-                                          ),
-                                      prefixIcon: Center(
-                                        child: LucideIcon('search', size: 14),
-                                      ),
-                                    ),
-                                    onChanged: (term) {
-                                      setState(() {});
-                                      if (lens ==
-                                          AssistantGraphLens.cognition) {
-                                        _debounce?.cancel();
-                                        _exploration = null;
-                                        _debounce = Timer(
-                                          const Duration(milliseconds: 300),
-                                          () => unawaited(
-                                            _explore(search: term.trim()),
-                                          ),
-                                        );
-                                      }
-                                    },
-                                    onSubmitted: (String text) {
-                                      if (lens ==
-                                          AssistantGraphLens.cognition) {
-                                        _debounce?.cancel();
-                                        unawaited(
-                                          _explore(search: text.trim()),
-                                        );
-                                        return;
-                                      }
-                                      final AssistantMemoryGraphNode? first =
-                                          projection
-                                              .browse(query: text, lens: lens)
-                                              .firstOrNull;
-                                      if (first != null) _focus(first);
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Expanded(
-                              child: _ObjectList(
-                                nodes: projection.browse(
-                                  query: _search.text,
-                                  lens: lens,
+                        width: 224,
+                        child: Material(
+                          color: context.surfaces.subtle,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  AppSpacing.md,
+                                  AppSpacing.md,
+                                  AppSpacing.md,
+                                  AppSpacing.sm,
                                 ),
-                                selectedId: selected?.id,
-                                onSelect: _focus,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Row(
+                                      children: <Widget>[
+                                        Text(
+                                          '对象目录',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                fontSize: AppTextSize.footnote,
+                                                fontWeight: FontWeight.w600,
+                                                letterSpacing: 0.25,
+                                                color: theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                        ),
+                                        const SizedBox(width: AppSpacing.sm),
+                                        NotemarkNumeric(
+                                          '${directoryNodes.length}',
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                color: theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: AppSpacing.sm),
+                                    TextField(
+                                      controller: _search,
+                                      style: theme.textTheme.bodySmall,
+                                      decoration: InputDecoration(
+                                        hintText:
+                                            lens == AssistantGraphLens.cognition
+                                            ? '搜索路径或符号'
+                                            : '搜索对象',
+                                        isDense: true,
+                                        filled: true,
+                                        fillColor: context.surfaces.raised,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: AppSpacing.sm,
+                                              vertical: 8,
+                                            ),
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            AppRadius.sm,
+                                          ),
+                                          borderSide: BorderSide(
+                                            color: theme.colorScheme.onSurface
+                                                .withValues(alpha: 0.06),
+                                          ),
+                                        ),
+                                        prefixIconConstraints:
+                                            BoxConstraints.tightFor(
+                                              width: 30,
+                                              height: 30,
+                                            ),
+                                        prefixIcon: Center(
+                                          child: LucideIcon(
+                                            'search',
+                                            size: 13,
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ),
+                                      onChanged: (term) {
+                                        setState(() {});
+                                        if (lens ==
+                                            AssistantGraphLens.cognition) {
+                                          _debounce?.cancel();
+                                          _exploration = null;
+                                          _debounce = Timer(
+                                            const Duration(milliseconds: 300),
+                                            () => unawaited(
+                                              _explore(search: term.trim()),
+                                            ),
+                                          );
+                                        }
+                                      },
+                                      onSubmitted: (String text) {
+                                        if (lens ==
+                                            AssistantGraphLens.cognition) {
+                                          _debounce?.cancel();
+                                          unawaited(
+                                            _explore(search: text.trim()),
+                                          );
+                                          return;
+                                        }
+                                        final AssistantMemoryGraphNode? first =
+                                            directoryNodes.firstOrNull;
+                                        if (first != null) _focus(first);
+                                      },
+                                    ),
+                                    if (lens == AssistantGraphLens.memory &&
+                                        allItems.isNotEmpty) ...<Widget>[
+                                      const SizedBox(height: AppSpacing.sm),
+                                      _kindFilterStrip(theme, allItems),
+                                    ],
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                              Expanded(
+                                child: _ObjectList(
+                                  nodes: directoryNodes,
+                                  selectedId: selected?.id,
+                                  onSelect: _focus,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       const VerticalDivider(width: 1),
@@ -1072,7 +1191,7 @@ class _AssistantMemoryGraphPageState
                     if (selected != null && dockInspector) ...<Widget>[
                       const VerticalDivider(width: 1),
                       SizedBox(
-                        width: 292,
+                        width: 312,
                         child: _inspector(
                           selected,
                           projection,
@@ -1091,6 +1210,65 @@ class _AssistantMemoryGraphPageState
     );
   }
 
+  Widget _kindFilterStrip(
+    ThemeData theme,
+    List<AssistantMemoryGraphNode> allItems,
+  ) {
+    final Set<String> presentKinds = <String>{
+      for (final AssistantMemoryGraphNode node in allItems) node.kind,
+    };
+    const List<String> order = <String>[
+      'constraint',
+      'decision',
+      'preference',
+      'fact',
+      'lesson',
+      'handoff',
+      'module',
+    ];
+    final List<String> kinds = <String>[
+      for (final String k in order)
+        if (presentKinds.contains(k)) k,
+    ];
+    if (kinds.length < 2) return const SizedBox.shrink();
+    final ColorScheme scheme = theme.colorScheme;
+    Widget chip(String value, String label) {
+      final bool selected = _kindFilter == value;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _kindFilter = selected ? '' : value),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          decoration: BoxDecoration(
+            color: selected
+                ? scheme.primary.withValues(alpha: 0.14)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(AppRadius.xs),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              color: selected ? scheme.primary : scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        spacing: 4,
+        children: <Widget>[
+          chip('', '全部'),
+          for (final String k in kinds) chip(k, memoryGraphKind(k)),
+        ],
+      ),
+    );
+  }
+
   Widget _emptyGraph(SpaceDescriptor? space, AssistantGraphLens lens) {
     final String message = space == null
         ? '请先打开工作空间。'
@@ -1099,10 +1277,52 @@ class _AssistantMemoryGraphPageState
         : lens == AssistantGraphLens.cognition
         ? '索引中没有已载入的认知对象。'
         : '当前范围没有记忆对象。';
+    final bool attributed =
+        space != null &&
+        _projectId.isNotEmpty &&
+        _projectId != ProjectDescriptor.defaultId;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Text(message, textAlign: TextAlign.center),
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: AppSpacing.md,
+          children: <Widget>[
+            LucideIcon(
+              'network',
+              size: 28,
+              color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(
+                alpha: 0.55,
+              ),
+            ),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            if (attributed && lens == AssistantGraphLens.memory)
+              Wrap(
+                spacing: AppSpacing.sm,
+                alignment: WrapAlignment.center,
+                children: <Widget>[
+                  OutlinedButton(
+                    onPressed: () => unawaited(_manage()),
+                    child: const Text('管理记忆模块'),
+                  ),
+                  if (widget.onOpenConversation != null)
+                    FilledButton(
+                      onPressed: _openingModuleAgent
+                          ? null
+                          : () =>
+                                unawaited(_openModuleAgent(reinitializing: false)),
+                      child: const Text('初始化模块清单'),
+                    ),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1183,55 +1403,65 @@ class _AssistantMemoryGraphPageState
     AssistantGraphLens lens,
     _GraphViewMode viewMode,
   ) {
-    return SegmentedButton<_GraphViewMode>(
-      style: _graphButtonStyle(theme),
-      showSelectedIcon: false,
-      // 项目认知只有 3D 一项，2D 与思维导图只在记忆来源可选。
-      segments: lens == AssistantGraphLens.cognition
-          ? const <ButtonSegment<_GraphViewMode>>[
-              ButtonSegment(value: _GraphViewMode.spatial, label: Text('3D')),
-            ]
-          : const <ButtonSegment<_GraphViewMode>>[
-              ButtonSegment(value: _GraphViewMode.flat, label: Text('2D')),
-              ButtonSegment(value: _GraphViewMode.spatial, label: Text('3D')),
-              ButtonSegment(value: _GraphViewMode.mindmap, label: Text('思维导图')),
-            ],
-      selected: <_GraphViewMode>{viewMode},
-      onSelectionChanged: (Set<_GraphViewMode> value) {
-        // 项目认知里点 3D 不改写记忆来源下的视图选择。
-        if (lens == AssistantGraphLens.cognition) return;
-        setState(() => _viewMode = value.single);
-      },
+    if (lens == AssistantGraphLens.cognition) {
+      return AiSegmentedSwitch<_GraphViewMode>(
+        value: _GraphViewMode.spatial,
+        items: const <
+          ({_GraphViewMode value, String label, Key? key, bool enabled})
+        >[
+          (
+            value: _GraphViewMode.spatial,
+            label: '3D',
+            key: null,
+            enabled: true,
+          ),
+        ],
+        onChanged: (_) {},
+      );
+    }
+    return AiSegmentedSwitch<_GraphViewMode>(
+      value: viewMode,
+      items: const <
+        ({_GraphViewMode value, String label, Key? key, bool enabled})
+      >[
+        (value: _GraphViewMode.flat, label: '2D', key: null, enabled: true),
+        (value: _GraphViewMode.spatial, label: '3D', key: null, enabled: true),
+        (
+          value: _GraphViewMode.mindmap,
+          label: '思维导图',
+          key: null,
+          enabled: true,
+        ),
+      ],
+      onChanged: (next) => setState(() => _viewMode = next),
     );
   }
 
-  /// 来源轴分段：记忆 / 项目认知；没有索引时项目认知置灰。
-  ///
-  /// 这一行常驻渲染：没有接入索引时「项目认知」置灰、状态显示未接入，
-  /// 切换项目不改变行高，页面不跳动。
   Widget _lensSelector(
     ThemeData theme,
     _CognitionBinding? source,
     AssistantGraphLens lens,
   ) {
     final bool available = source != null;
-    return SegmentedButton<AssistantGraphLens>(
-      style: _graphButtonStyle(theme),
-      showSelectedIcon: false,
-      segments: <ButtonSegment<AssistantGraphLens>>[
-        const ButtonSegment(
+    return AiSegmentedSwitch<AssistantGraphLens>(
+      value: lens,
+      items: <
+        ({AssistantGraphLens value, String label, Key? key, bool enabled})
+      >[
+        (
           value: AssistantGraphLens.memory,
-          label: Text('记忆'),
+          label: '记忆',
+          key: null,
+          enabled: true,
         ),
-        ButtonSegment(
+        (
           value: AssistantGraphLens.cognition,
-          label: const Text('项目认知'),
+          label: '项目认知',
+          key: null,
           enabled: available,
         ),
       ],
-      selected: <AssistantGraphLens>{lens},
-      onSelectionChanged: (Set<AssistantGraphLens> value) {
-        final AssistantGraphLens next = value.single;
+      onChanged: (AssistantGraphLens next) {
         if (next == AssistantGraphLens.cognition && !available) return;
         setState(() {
           _exploration = null;
@@ -1500,62 +1730,6 @@ class _AssistantMemoryGraphPageState
 /// 项目认知来源只呈现空间关系画布，平铺点线视图与思维导图只在记忆来源可选。
 enum _GraphViewMode { flat, spatial, mindmap }
 
-/// 标题栏分段的样式：未选中项铺成一条浅色轨道，选中项是浮在轨道上的实心块，
-/// 白底页面上也能一眼看出当前档位；圆角与项目下拉框一致。
-ButtonStyle _graphButtonStyle(ThemeData theme) {
-  final ColorScheme scheme = theme.colorScheme;
-  final bool isLight = theme.brightness == Brightness.light;
-  return ButtonStyle(
-    visualDensity: VisualDensity.compact,
-    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
-      EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-    ),
-    backgroundColor: WidgetStateProperty.resolveWith<Color?>((
-      Set<WidgetState> states,
-    ) {
-      if (states.contains(WidgetState.selected)) {
-        return isLight
-            ? scheme.surfaceContainerLowest
-            : scheme.surfaceContainerHighest;
-      }
-      return scheme.surfaceContainerLow;
-    }),
-    foregroundColor: WidgetStateProperty.resolveWith<Color?>((
-      Set<WidgetState> states,
-    ) {
-      if (states.contains(WidgetState.disabled)) {
-        return scheme.onSurface.withValues(alpha: 0.32);
-      }
-      return states.contains(WidgetState.selected)
-          ? scheme.onSurface
-          : scheme.onSurfaceVariant;
-    }),
-    overlayColor: WidgetStateProperty.resolveWith<Color?>((
-      Set<WidgetState> states,
-    ) {
-      if (states.contains(WidgetState.disabled)) return null;
-      if (states.contains(WidgetState.pressed)) {
-        return scheme.onSurface.withValues(alpha: 0.10);
-      }
-      if (states.contains(WidgetState.hovered)) {
-        return scheme.onSurface.withValues(alpha: 0.06);
-      }
-      return null;
-    }),
-    side: WidgetStatePropertyAll<BorderSide>(
-      BorderSide(
-        color: scheme.onSurface.withValues(
-          alpha: scheme.brightness == Brightness.light ? 0.07 : 0.08,
-        ),
-      ),
-    ),
-    shape: WidgetStatePropertyAll<OutlinedBorder>(
-      RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.sm)),
-    ),
-  );
-}
-
 Widget _iconAction(String tooltip, String icon, VoidCallback onPressed) =>
     IconButton(
       tooltip: tooltip,
@@ -1589,10 +1763,22 @@ class _ObjectList extends StatelessWidget {
         itemCount: nodes.length,
         itemBuilder: (BuildContext context, int index) {
           final AssistantMemoryGraphNode node = nodes[index];
+          final AssistantMemoryRecord? record = node.record;
+          final Color? alertColor = record == null
+              ? null
+              : (record.status == AssistantMemoryStatus.conflicted ||
+                        record.hasStaleRef)
+              ? Theme.of(context).colorScheme.error
+              : record.pinned
+              ? Theme.of(context).colorScheme.primary
+              : null;
           return ListTile(
             selected: node.id == selectedId,
             dense: true,
-            leading: LucideIcon(memoryGraphIcon(node.kind), size: 16),
+            leading: LucideIcon(memoryGraphIcon(node.kind), size: 15),
+            trailing: alertColor == null
+                ? null
+                : NotemarkStatusDot(color: alertColor, size: 6),
             title: Text(
               node.title,
               maxLines: 1,

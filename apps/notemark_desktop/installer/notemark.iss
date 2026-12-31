@@ -36,7 +36,7 @@ PrivilegesRequired=lowest
 ChangesEnvironment=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-CloseApplications=yes
+CloseApplications=force
 RestartApplications=no
 VersionInfoVersion={#AppVersion}.0
 VersionInfoProductName={#AppName}
@@ -49,7 +49,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "pipath"; Description: "将 Pi CLI 加入当前用户 PATH（供 magpie 等独立网关识别；已运行的网关需重启后生效）"; GroupDescription: "可选组件："; Flags: checkedonce
+Name: "pipath"; Description: "将 Pi CLI 加入当前用户 PATH"; GroupDescription: "可选组件："; Flags: checkedonce
 
 ; 整个 Release 目录必须一起安装：exe 依赖 dll、data\flutter_assets、Pi worker（内置 Pi CLI）、Pi CLI 启动器与 Codebase Memory 引擎。
 [Files]
@@ -80,6 +80,7 @@ const
 
 var
   EnvChangedDuringUninstall: Boolean;
+  PiPathHintLabel: TNewStaticText;
 
 function SendMessageTimeout(
   hWnd: HWND;
@@ -92,6 +93,16 @@ function SendMessageTimeout(
 ): LongInt;
 external 'SendMessageTimeoutW@user32.dll stdcall';
 
+const
+  NM_GWL_EXSTYLE = -20;
+  NM_WS_EX_COMPOSITED = $02000000;
+
+function GetWindowLong(hWnd: HWND; nIndex: Integer): LongInt;
+external 'GetWindowLongW@user32.dll stdcall';
+
+function SetWindowLong(hWnd: HWND; nIndex: Integer; dwNewLong: LongInt): LongInt;
+external 'SetWindowLongW@user32.dll stdcall';
+
 procedure BroadcastEnvironmentChange;
 var
   MsgResult: Cardinal;
@@ -99,15 +110,41 @@ begin
   SendMessageTimeout(NM_HWND_BROADCAST, NM_WM_SETTINGCHANGE, 0, 'Environment', NM_SMTO_ABORTIFHUNG, 5000, MsgResult);
 end;
 
+// 启用合成双缓冲并把 Pi PATH 的长说明拆到静态文本标签，避免 TasksList 在现代样式下重绘闪烁。
+procedure InitializeWizard;
+var
+  ExStyle: LongInt;
+begin
+  ExStyle := GetWindowLong(WizardForm.TasksList.Handle, NM_GWL_EXSTYLE);
+  SetWindowLong(WizardForm.TasksList.Handle, NM_GWL_EXSTYLE, ExStyle or NM_WS_EX_COMPOSITED);
+
+  WizardForm.TasksList.Height := WizardForm.TasksList.Height - ScaleY(40);
+  PiPathHintLabel := TNewStaticText.Create(WizardForm.SelectTasksPage);
+  PiPathHintLabel.Parent := WizardForm.SelectTasksPage;
+  PiPathHintLabel.Left := WizardForm.TasksList.Left;
+  PiPathHintLabel.Top := WizardForm.TasksList.Top + WizardForm.TasksList.Height + ScaleY(8);
+  PiPathHintLabel.Width := WizardForm.TasksList.Width;
+  PiPathHintLabel.Height := ScaleY(34);
+  PiPathHintLabel.AutoSize := False;
+  PiPathHintLabel.WordWrap := True;
+  PiPathHintLabel.Font.Assign(WizardForm.Font);
+  PiPathHintLabel.Font.Color := clGrayText;
+  PiPathHintLabel.Caption := '说明：加入 PATH 后可供 magpie 等独立网关识别 Pi CLI；已运行的网关需重启后生效。';
+end;
+
 // 结束安装目录下的残留进程。
 // 返回 -1 表示脚本没能运行（Exec 失败），否则返回仍存活的进程数。
 // CheckOnly 为 True 时只计数，不动任何进程。
 function RunStopProcessesScript(const ScriptFile, AppDir: string; CheckOnly: Boolean): Integer;
 var
+  SafeAppDir: string;
   Params: string;
   ResultCode: Integer;
 begin
-  Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptFile + '" -AppDir "' + AppDir + '"';
+  SafeAppDir := RemoveBackslashUnlessRoot(AppDir);
+  if (Length(SafeAppDir) > 0) and (SafeAppDir[Length(SafeAppDir)] = '\') then
+    Delete(SafeAppDir, Length(SafeAppDir), 1);
+  Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptFile + '" -AppDir "' + SafeAppDir + '"';
   if CheckOnly then
     Params := Params + ' -Check';
 

@@ -142,6 +142,24 @@ class AssistantPiUsage {
   }
 }
 
+/// 结束 worker 及其派生的全部子进程（如 MCP stdio 服务）。
+Future<void> _terminateProcessTree(Process process) async {
+  if (Platform.isWindows) {
+    try {
+      await Process.run('taskkill', <String>[
+        '/PID',
+        '${process.pid}',
+        '/T',
+        '/F',
+      ]).timeout(const Duration(seconds: 3));
+      return;
+    } on Object {
+      // 进程已退出或 taskkill 不可用时退回直接终止。
+    }
+  }
+  process.kill();
+}
+
 /// 期限的人类可读文本；不足 1 秒时用毫秒，避免出现「0 秒」这类误导文案。
 String _durationText(Duration value) => value.inSeconds >= 1
     ? '${value.inSeconds} 秒'
@@ -451,7 +469,7 @@ class PiWorkerGateway
     }
     _process = process;
     if (_closed) {
-      process.kill();
+      await _terminateProcessTree(process);
       return;
     }
     _diag('worker 启动 pid=${process.pid}');
@@ -515,7 +533,9 @@ class PiWorkerGateway
     _process = null;
     _stdout = null;
     _stderr = null;
-    process?.kill();
+    if (process != null) {
+      unawaited(_terminateProcessTree(process));
+    }
     if (stdout != null) {
       unawaited(stdout.cancel().catchError((Object _) {}));
     }
@@ -1835,8 +1855,11 @@ class PiWorkerGateway
       try {
         await process.exitCode.timeout(const Duration(seconds: 2));
       } on TimeoutException {
-        process.kill();
-        await process.exitCode;
+        await _terminateProcessTree(process);
+        await process.exitCode.timeout(
+          const Duration(seconds: 2),
+          onTimeout: () => -1,
+        );
       }
     }
     await _stdout?.cancel();

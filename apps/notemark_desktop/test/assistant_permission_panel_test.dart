@@ -38,6 +38,8 @@ Future<void> _pumpPanel(
   WidgetTester tester, {
   AiProviderConfig? config,
   Future<void> Function(AiProviderConfig)? onSave,
+  bool showPreferencesButton = true,
+  ThemeData? theme,
   required List<AiProviderConfig> saved,
 }) async {
   tester.view.physicalSize = const ui.Size(1000, 1200);
@@ -46,7 +48,7 @@ Future<void> _pumpPanel(
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
     MaterialApp(
-      theme: NotemarkTheme.light(),
+      theme: theme ?? NotemarkTheme.light(),
       home: Scaffold(
         body: Builder(
           builder: (BuildContext context) => Center(
@@ -55,6 +57,7 @@ Future<void> _pumpPanel(
                 context: context,
                 builder: (BuildContext context) => AssistantPermissionPanel(
                   config: config,
+                  showPreferencesButton: showPreferencesButton,
                   onSave:
                       onSave ??
                       (AiProviderConfig next) async => saved.add(next),
@@ -86,14 +89,16 @@ final Finder _checkIcon = find.byWidgetPredicate(
 );
 
 void main() {
-  testWidgets('权限面板列出工作区三档与八项应用数据权限，并说明记忆库范围', (WidgetTester tester) async {
+  testWidgets('权限面板列出工作区三档、四域读写矩阵与远程开关，并说明记忆库范围', (WidgetTester tester) async {
     final List<AiProviderConfig> saved = <AiProviderConfig>[];
     await _pumpPanel(tester, config: _config, saved: saved);
 
     expect(find.byKey(_panelKey), findsOneWidget);
     expect(find.text('应用权限'), findsOneWidget);
     expect(find.text('工作区权限'), findsOneWidget);
-    expect(find.text('当前：编辑'), findsOneWidget);
+    expect(find.text('01'), findsNothing);
+    expect(find.text('02'), findsNothing);
+    expect(find.text('03'), findsNothing);
     for (final AssistantPermissionMode mode in <AssistantPermissionMode>[
       AssistantPermissionMode.readonly,
       AssistantPermissionMode.acceptEdits,
@@ -102,23 +107,16 @@ void main() {
       expect(_modeRow(mode), findsOneWidget, reason: mode.wireName);
     }
     expect(find.text('应用数据权限'), findsOneWidget);
-    for (final String label in <String>[
-      '笔记读取',
-      '笔记写入',
-      '知识库读取',
-      '知识库写入',
-      '待办任务读取',
-      '待办任务写入',
-      '记忆库读取',
-      '记忆库写入',
-    ]) {
-      expect(find.text(label), findsOneWidget, reason: label);
+    expect(find.text('数据域'), findsOneWidget);
+    expect(find.text('读取'), findsOneWidget);
+    expect(find.text('写入'), findsOneWidget);
+    for (final String domain in <String>['笔记', '知识库', '待办任务', '记忆库']) {
+      expect(find.text(domain), findsOneWidget, reason: domain);
     }
     expect(find.text(_memoryScopeNote), findsOneWidget);
     expect(find.text('远程权限'), findsOneWidget);
-    expect(find.text('远程'), findsOneWidget);
     expect(
-      find.text('AI 可查看已授权的 SSH 主机、操作终端和浏览远程文件。上传与下载还需工作区写入权限。'),
+      find.text('允许查看已授权 SSH 主机、操作终端与浏览远程文件；上传与下载还需工作区写入权限。'),
       findsOneWidget,
     );
     expect(find.byKey(_closeKey), findsOneWidget);
@@ -126,7 +124,7 @@ void main() {
     expect(find.text('偏好设置'), findsOneWidget);
     expect(find.text('撤权即时生效，新增授权从下轮生效'), findsOneWidget);
     expect(find.text('Pi · read、grep、find、ls、write、edit'), findsOneWidget);
-    expect(find.textContaining('内置函数  '), findsOneWidget);
+    expect(find.textContaining('内置函数 '), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -247,7 +245,13 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(saved, isEmpty, reason: '取消确认不保存');
-    expect(find.text('当前：编辑'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: _modeRow(AssistantPermissionMode.acceptEdits),
+        matching: _checkIcon,
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(_modeRow(AssistantPermissionMode.fullAccess));
     await tester.pumpAndSettle();
@@ -256,7 +260,13 @@ void main() {
     expect(saved, hasLength(1));
     expect(saved.last.mode, AssistantPermissionMode.fullAccess);
     expect(saved.last.allowWrites, isTrue, reason: '全部权限同时授权写入');
-    expect(find.text('当前：全部权限'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: _modeRow(AssistantPermissionMode.fullAccess),
+        matching: _checkIcon,
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -270,7 +280,13 @@ void main() {
     expect(saved.last.mode, AssistantPermissionMode.readonly);
     expect(saved.last.allowWrites, isFalse, reason: '只读档不授权写入');
     expect(find.text('启用完全访问？'), findsNothing);
-    expect(find.text('当前：只读'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: _modeRow(AssistantPermissionMode.readonly),
+        matching: _checkIcon,
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Pi · read、grep、find、ls'), findsOneWidget);
 
     await tester.tap(_modeRow(AssistantPermissionMode.acceptEdits));
@@ -278,7 +294,13 @@ void main() {
     expect(saved, hasLength(2));
     expect(saved.last.mode, AssistantPermissionMode.acceptEdits);
     expect(saved.last.allowWrites, isTrue, reason: '编辑档同时授权写入');
-    expect(find.text('当前：编辑'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: _modeRow(AssistantPermissionMode.acceptEdits),
+        matching: _checkIcon,
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -286,7 +308,6 @@ void main() {
     final List<AiProviderConfig> saved = <AiProviderConfig>[];
     await _pumpPanel(tester, config: _config, saved: saved);
 
-    expect(find.text('当前：编辑'), findsOneWidget);
     expect(
       find.descendant(
         of: _modeRow(AssistantPermissionMode.acceptEdits),
@@ -305,6 +326,23 @@ void main() {
         reason: '${mode.wireName} 不是当前档位',
       );
     }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('设置页内隐藏「偏好设置」入口并在深色主题下正常渲染', (WidgetTester tester) async {
+    final List<AiProviderConfig> saved = <AiProviderConfig>[];
+    await _pumpPanel(
+      tester,
+      config: _config,
+      showPreferencesButton: false,
+      theme: NotemarkTheme.dark(),
+      saved: saved,
+    );
+
+    expect(find.byKey(_panelKey), findsOneWidget);
+    expect(find.byKey(_preferencesKey), findsNothing);
+    expect(find.text('偏好设置'), findsNothing);
+    expect(find.text('撤权即时生效，新增授权从下轮生效'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

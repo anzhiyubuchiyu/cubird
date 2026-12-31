@@ -157,6 +157,15 @@ void main() {
       projectRoot: repo.path,
     );
     expect(afterDelete.missingRefs, 1);
+    final pendingPageUpdates = (await SqliteAssistantMemoryProposalStore(db)
+            .listPending(projectId: 'p1'))
+        .where((prop) => prop.kind == AssistantMemoryProposalKind.updatePage)
+        .toList();
+    expect(
+      pendingPageUpdates.length,
+      1,
+      reason: '重复整理不应为同一人工锁定活文档生成多条待审 updatePage 提案',
+    );
 
     final exported = await const MemoryMarkdownExporter().exportProject(
       aiDatabase: db,
@@ -167,5 +176,35 @@ void main() {
     expect(exported.memories, 1);
     expect(exported.pages, 2);
     expect(File(p.join(exported.directory.path, 'MEMORY.md')).existsSync(), isTrue);
+  });
+
+  test('MemoryConsolidator 拒绝项目目录外的越界引用', () async {
+    final Directory repo = Directory(p.join(tempDir.path, 'repo2'))
+      ..createSync(recursive: true);
+    File(p.join(tempDir.path, 'secret.txt')).writeAsStringSync('outside');
+    final store = SqliteAssistantMemoryStore(db);
+    await store.write(
+      const AssistantMemoryRecord(
+        id: 'm-escape',
+        projectId: 'p2',
+        kind: AssistantMemoryKind.fact,
+        title: '越界引用测试',
+        summary: '验证路径穿越防护',
+        body: '验证路径穿越防护',
+        createdMs: 1000,
+      ),
+    );
+    // 模拟数据库内已存在的脏引用，验证整理器自身拒绝越界读取。
+    db.execute(
+      'INSERT INTO memory_object_refs(memory_id, ref_id, ref_kind, ref_state, content_hash, checked_ms) '
+      'VALUES (?,?,?,?,?,?)',
+      <Object?>['m-escape', 'code:../secret.txt', 'code', 'valid', '', 0],
+    );
+    final outcome = await MemoryConsolidator(
+      clock: () => DateTime.fromMillisecondsSinceEpoch(2000),
+    ).consolidate(aiDatabase: db, projectId: 'p2', projectRoot: repo.path);
+    expect(outcome.checkedRefs, 1);
+    expect(outcome.missingRefs, 1);
+    expect(outcome.staleRefs, 0);
   });
 }

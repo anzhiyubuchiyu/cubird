@@ -129,7 +129,12 @@ Future<void> _runMainWindow(
     backgroundColor: _startupWindowBackground(startupSettings),
   );
   Future<bool> onExit() async {
-    return WorkbenchShutdownCoordinator.instance.persist();
+    if (!await WorkbenchShutdownCoordinator.instance.persist()) {
+      return false;
+    }
+    MainWindow.instance.hide();
+    await WorkbenchShutdownCoordinator.instance.runCleanups();
+    return true;
   }
 
   final TrayService tray = TrayService(

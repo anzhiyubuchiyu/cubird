@@ -531,4 +531,24 @@ void main() {
     expect(pinned.columns.single.tabs[1].id, todosId);
     expect(pinned.columns.single.tabs[1].pinned, isFalse);
   });
+
+  test('persist 不触发退出清理，runCleanups 仅执行一次并吞掉单个清理异常', () async {
+    int calls = 0;
+    Future<void> ok() async => calls += 1;
+    Future<void> broken() async => throw StateError('boom');
+
+    WorkbenchShutdownCoordinator.instance.registerCleanup(ok);
+    WorkbenchShutdownCoordinator.instance.registerCleanup(broken);
+    addTearDown(() {
+      WorkbenchShutdownCoordinator.instance.unregisterCleanup(ok);
+      WorkbenchShutdownCoordinator.instance.unregisterCleanup(broken);
+    });
+
+    expect(await WorkbenchShutdownCoordinator.instance.persist(), isTrue);
+    expect(calls, 0);
+
+    await WorkbenchShutdownCoordinator.instance.runCleanups();
+    await WorkbenchShutdownCoordinator.instance.runCleanups();
+    expect(calls, 1);
+  });
 }

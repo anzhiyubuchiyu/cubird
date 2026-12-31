@@ -67,45 +67,57 @@ class MemoryConsolidator {
         resolvedRoot = null;
       }
       if (resolvedRoot != null) {
+        final List<AssistantMemoryProposal> pendingAll = await proposalStore
+            .listPending(projectId: projectId);
         final Set<String> existingStaleProposals = <String>{
-          for (final AssistantMemoryProposal prop
-              in await proposalStore.listPending(projectId: projectId))
+          for (final AssistantMemoryProposal prop in pendingAll)
             if (prop.kind == AssistantMemoryProposalKind.staleRef)
-              ...prop.targetIds,
+              for (final String target in prop.targetIds)
+                '$target|${prop.proposedPayload['refId'] ?? ''}',
         };
         for (final AssistantMemoryRecord record in active) {
           for (final AssistantMemoryObjectRef ref in record.objectRefEntries) {
             if (ref.kind != AssistantMemoryRefKind.code) continue;
             checkedRefs++;
-            final String fullPath = p.join(resolvedRoot, ref.path);
-            final File file = File(fullPath);
+            final String normalizedTarget = p.normalize(
+              p.join(resolvedRoot, ref.path),
+            );
+            final bool lexicallyContained =
+                !p.isAbsolute(ref.path) &&
+                p.isWithin(resolvedRoot, normalizedTarget);
             AssistantMemoryRefState nextState = AssistantMemoryRefState.valid;
             String hash = ref.contentHash;
-            try {
-              if (!await file.exists()) {
-                nextState = AssistantMemoryRefState.missing;
-                missingRefs++;
-              } else {
-                final String realPath = await file.resolveSymbolicLinks();
-                if (!p.isWithin(resolvedRoot, realPath)) {
+            if (!lexicallyContained) {
+              nextState = AssistantMemoryRefState.missing;
+              missingRefs++;
+            } else {
+              final File file = File(normalizedTarget);
+              try {
+                if (!await file.exists()) {
                   nextState = AssistantMemoryRefState.missing;
                   missingRefs++;
                 } else {
-                  final String currentHash = sha256
-                      .convert(await file.readAsBytes())
-                      .toString()
-                      .substring(0, 16);
-                  if (ref.contentHash.isNotEmpty &&
-                      ref.contentHash != currentHash) {
-                    nextState = AssistantMemoryRefState.stale;
-                    staleRefs++;
+                  final String realPath = await file.resolveSymbolicLinks();
+                  if (!p.isWithin(resolvedRoot, realPath)) {
+                    nextState = AssistantMemoryRefState.missing;
+                    missingRefs++;
+                  } else {
+                    final String currentHash = sha256
+                        .convert(await file.readAsBytes())
+                        .toString()
+                        .substring(0, 16);
+                    if (ref.contentHash.isNotEmpty &&
+                        ref.contentHash != currentHash) {
+                      nextState = AssistantMemoryRefState.stale;
+                      staleRefs++;
+                    }
+                    hash = currentHash;
                   }
-                  hash = currentHash;
                 }
+              } on FileSystemException {
+                nextState = AssistantMemoryRefState.missing;
+                missingRefs++;
               }
-            } on FileSystemException {
-              nextState = AssistantMemoryRefState.missing;
-              missingRefs++;
             }
             await memoryStore.updateRefState(
               memoryId: record.id,
@@ -114,8 +126,9 @@ class MemoryConsolidator {
               contentHash: hash,
               checkedMs: nowMs,
             );
+            final String dedupKey = '${record.id}|${ref.refId}';
             if (nextState != AssistantMemoryRefState.valid &&
-                !existingStaleProposals.contains(record.id)) {
+                existingStaleProposals.add(dedupKey)) {
               await proposalStore.create(
                 projectId: projectId,
                 kind: AssistantMemoryProposalKind.staleRef,
@@ -135,8 +148,14 @@ class MemoryConsolidator {
       }
     }
 
-    // 2. 重建未手工锁定的标准项目活文档。
+    // 2. 重建未手工锁定的标准项目活文档（对已锁定页面生成的更新提案去重）。
     int updatedPages = 0;
+    final Set<String> existingPageUpdates = <String>{
+      for (final AssistantMemoryProposal prop
+          in await proposalStore.listPending(projectId: projectId))
+        if (prop.kind == AssistantMemoryProposalKind.updatePage)
+          ...prop.targetIds,
+    };
     final Map<String, ({String summary, String body, List<String> ids})>
     drafts = _buildStandardPages(active);
     for (final String slug in AssistantMemoryPage.standardSlugs) {
@@ -148,20 +167,22 @@ class MemoryConsolidator {
       );
       if (existing != null && existing.bodyMd == draft.body) continue;
       if (existing != null && existing.userEdited) {
-        await proposalStore.create(
-          projectId: projectId,
-          kind: AssistantMemoryProposalKind.updatePage,
-          targetIds: <String>[existing.id],
-          proposedPayload: <String, dynamic>{
-            'slug': slug,
-            'summary': draft.summary,
-            'bodyMd': draft.body,
-            'sourceMemoryIds': draft.ids,
-          },
-          evidence: '检测到新记忆可更新手工编辑过的活文档「${existing.title}」。',
-          nowMs: nowMs,
-        );
-        createdProposals++;
+        if (existingPageUpdates.add(existing.id)) {
+          await proposalStore.create(
+            projectId: projectId,
+            kind: AssistantMemoryProposalKind.updatePage,
+            targetIds: <String>[existing.id],
+            proposedPayload: <String, dynamic>{
+              'slug': slug,
+              'summary': draft.summary,
+              'bodyMd': draft.body,
+              'sourceMemoryIds': draft.ids,
+            },
+            evidence: '检测到新记忆可更新手工编辑过的活文档「${existing.title}」。',
+            nowMs: nowMs,
+          );
+          createdProposals++;
+        }
         continue;
       }
       await pageStore.upsert(

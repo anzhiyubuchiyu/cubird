@@ -33,12 +33,27 @@ class WorkbenchShutdownCoordinator {
 
   Future<void> Function()? _persist;
   Future<bool> Function()? _closeGuard;
+  final List<Future<void> Function()> _cleanupCallbacks =
+      <Future<void> Function()>[];
+  Future<void>? _cleanupFuture;
   bool _confirmedForNextPersist = false;
 
   void registerCloseGuard(Future<bool> Function() guard) => _closeGuard = guard;
 
   void unregisterCloseGuard(Future<bool> Function() guard) {
     if (_closeGuard == guard) _closeGuard = null;
+  }
+
+  /// 注册应用真正退出时执行的清理任务（如断开 MCP、停止后台 worker 与引擎）。
+  /// 切换数据空间等只调用 [persist] 的场景不会触发清理。
+  void registerCleanup(Future<void> Function() cleanup) {
+    if (!_cleanupCallbacks.contains(cleanup)) {
+      _cleanupCallbacks.add(cleanup);
+    }
+  }
+
+  void unregisterCleanup(Future<void> Function() cleanup) {
+    _cleanupCallbacks.remove(cleanup);
   }
 
   /// 菜单“退出应用”已确认未保存内容时，避免窗口关闭流程再次弹确认。
@@ -56,6 +71,26 @@ class WorkbenchShutdownCoordinator {
 
   /// 退出时等待持久化与确认的最长时间；超时后按已确认处理，避免窗口卡住。
   static const Duration _shutdownTimeout = Duration(seconds: 5);
+
+  /// 退出时等待外部资源清理的最长时间，防止异常子进程拖住进程退出。
+  static const Duration _cleanupTimeout = Duration(seconds: 6);
+
+  Future<void> runCleanups() => _cleanupFuture ??= _runCleanupsNow();
+
+  Future<void> _runCleanupsNow() async {
+    final List<Future<void> Function()> callbacks = _cleanupCallbacks.toList();
+    if (callbacks.isEmpty) return;
+    try {
+      await Future.wait<void>(
+        callbacks.map(
+          (Future<void> Function() callback) =>
+              callback().catchError((Object _) {}),
+        ),
+      ).timeout(_cleanupTimeout);
+    } on TimeoutException {
+      // 子进程清理超时不阻塞主进程退出，交由系统 Job 对象兜底回收。
+    }
+  }
 
   Future<bool> persist() async {
     final bool alreadyConfirmed = _confirmedForNextPersist;

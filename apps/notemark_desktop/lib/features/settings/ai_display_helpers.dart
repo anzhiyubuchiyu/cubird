@@ -177,7 +177,7 @@ class AiSegmentedSwitch<T> extends StatelessWidget {
     required this.onChanged,
   });
 
-  final List<({T value, String label, Key? key})> items;
+  final List<({T value, String label, Key? key, bool enabled})> items;
   final T value;
   final ValueChanged<T> onChanged;
 
@@ -187,20 +187,23 @@ class AiSegmentedSwitch<T> extends StatelessWidget {
     final ColorScheme scheme = theme.colorScheme;
     final NotemarkSurfaces surfaces = context.surfaces;
     return Container(
-      padding: const EdgeInsets.all(3),
+      height: AppControlHeight.regular,
+      padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: surfaces.sunken,
         borderRadius: BorderRadius.circular(AppRadius.sm),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           for (final item in items)
             _SegmentItem(
               key: item.key,
               label: item.label,
               selected: item.value == value,
-              onTap: () => onChanged(item.value),
+              enabled: item.enabled,
+              onTap: item.enabled ? () => onChanged(item.value) : null,
               scheme: scheme,
               surfaces: surfaces,
               theme: theme,
@@ -216,6 +219,7 @@ class _SegmentItem extends StatelessWidget {
     super.key,
     required this.label,
     required this.selected,
+    required this.enabled,
     required this.onTap,
     required this.scheme,
     required this.surfaces,
@@ -224,7 +228,8 @@ class _SegmentItem extends StatelessWidget {
 
   final String label;
   final bool selected;
-  final VoidCallback onTap;
+  final bool enabled;
+  final VoidCallback? onTap;
   final ColorScheme scheme;
   final NotemarkSurfaces surfaces;
   final ThemeData theme;
@@ -237,7 +242,8 @@ class _SegmentItem extends StatelessWidget {
       child: AnimatedContainer(
         duration: AppMotion.of(context, AppDuration.fast),
         curve: AppDuration.easeStandard,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: selected ? surfaces.raised : Colors.transparent,
           borderRadius: BorderRadius.circular(AppRadius.xs),
@@ -255,7 +261,11 @@ class _SegmentItem extends StatelessWidget {
           style: theme.textTheme.bodySmall?.copyWith(
             fontSize: AppTextSize.callout,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
+            color: !enabled
+                ? scheme.onSurface.withValues(alpha: 0.34)
+                : selected
+                ? scheme.onSurface
+                : scheme.onSurfaceVariant,
           ),
         ),
       ),

@@ -241,11 +241,14 @@ export function createWorkerTransport(
   rl.on('close', () => {
     closed = true;
     for (const run of runs.values()) { run.controller.abort(); }
+    const failsafe = exitOnStdinClose
+      ? setTimeout(() => process.exit(0), 2500).unref()
+      : null;
     void sessions.dispose().finally(() => {
-      // 宿主进程（Flutter）异常退出时 stdin 会关闭。若仍留在事件循环里，
-      // 这个 Node worker 会变成没有宿主的孤儿进程继续占用 CPU 与内存。
-      // 只在真实 worker 入口启用，测试构造的 transport 不受影响。
-      if (exitOnStdinClose) { setTimeout(() => process.exit(0), 1000); }
+      if (failsafe) { clearTimeout(failsafe); }
+      // 宿主进程（Flutter）关闭或异常退出时 stdin 会关闭；释放会话与 MCP 连接后立即退出，
+      // 不再额外滞留等待，避免触发宿主超时强杀并残留 MCP 子进程。
+      if (exitOnStdinClose) { process.exit(0); }
     });
   });
   return {

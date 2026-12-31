@@ -19,6 +19,7 @@ import '../../infrastructure/flutter_secure_storage_port.dart';
 import '../../infrastructure/wake_lock_service.dart';
 import '../terminal/terminal_providers.dart';
 import '../terminal/terminal_session.dart';
+import '../workbench/workbench_controller.dart';
 import 'assistant_tools.dart';
 import 'tools/tool_failure.dart';
 import 'assistant_turn_runner.dart';
@@ -769,12 +770,15 @@ class AssistantService {
     _teamService.dispose();
     final List<PiWorkerGateway> gateways = _piGateways.values.toList();
     _piGateways.clear();
-    await Future.wait<void>(
-      gateways.map(
+    await Future.wait<void>(<Future<void>>[
+      ...gateways.map(
         (PiWorkerGateway gateway) => gateway.close().catchError((Object _) {}),
       ),
-    );
-    unawaited(codebase.dispose());
+      codebase
+          .dispose()
+          .timeout(const Duration(seconds: 4))
+          .catchError((Object _) {}),
+    ]);
     _agentNoticeQueue.clear();
     _agentNoticeInFlight.clear();
     _recentAgentNotices.clear();
@@ -3024,7 +3028,7 @@ class AssistantService {
         config,
       );
       try {
-        await MemoryDistiller()
+        final MemoryDistillOutcome outcome = await MemoryDistiller()
             .distill(
               aiDatabase: _aiDatabaseFor(spaceId),
               conversationId: conversationId,
@@ -3034,7 +3038,9 @@ class AssistantService {
               force: true,
             )
             .timeout(const Duration(seconds: 12));
-        _notifyMemory(spaceId);
+        if (outcome.saved > 0 || outcome.proposals > 0) {
+          _notifyMemory(spaceId);
+        }
       } catch (error) {
         debugPrint('压缩前自动蒸馏已跳过：$error');
       }
@@ -4808,6 +4814,24 @@ class AssistantService {
                 invalidAtMs: nowMs,
                 nowMs: nowMs,
               );
+              if (newestId != null && newestId.isNotEmpty) {
+                db.execute(
+                  'UPDATE memories SET superseded_by_id=? WHERE id=?',
+                  <Object?>[newestId, oldId],
+                );
+                db.execute(
+                  'INSERT OR REPLACE INTO memory_edges('
+                  'from_node, to_node, relation, project_id, weight, created_ms'
+                  ') VALUES (?,?,?,?,1.0,?)',
+                  <Object?>[
+                    'memory:$newestId',
+                    'memory:$oldId',
+                    MemoryEdgeRelations.supersedes,
+                    proposal.projectId,
+                    nowMs,
+                  ],
+                );
+              }
             }
           }
         case AssistantMemoryProposalKind.promoteConstraint:
@@ -4834,7 +4858,8 @@ class AssistantService {
                         const <Object?>[])
                   if (s is String) s,
               ],
-              userEdited: false,
+              // 用户显式采纳已锁定活文档的更新建议时，继续保留人工锁定语义。
+              userEdited: true,
               nowMs: nowMs,
             );
           }
@@ -4844,6 +4869,12 @@ class AssistantService {
           if (targetId != null && payload['body'] is String) {
             await memoryStore.revise(
               id: targetId,
+              title: payload['title'] is String
+                  ? payload['title'] as String
+                  : null,
+              summary: payload['summary'] is String
+                  ? payload['summary'] as String
+                  : null,
               body: payload['body'] as String,
               nowMs: nowMs,
             );
@@ -9000,7 +9031,12 @@ final Provider<AssistantService> assistantServiceProvider =
             .read(assistantRunningConversationsProvider.notifier)
             .setRunning(conversationId, running),
       );
-      ref.onDispose(() => unawaited(service.dispose()));
+      Future<void> cleanup() => service.shutdown();
+      WorkbenchShutdownCoordinator.instance.registerCleanup(cleanup);
+      ref.onDispose(() {
+        WorkbenchShutdownCoordinator.instance.unregisterCleanup(cleanup);
+        unawaited(service.dispose());
+      });
       return service;
     });
 

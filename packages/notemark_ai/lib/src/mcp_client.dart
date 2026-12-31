@@ -149,6 +149,7 @@ class AssistantMcpStdioTransport implements AssistantMcpTransport {
   final AssistantMcpElicitationHandler? onElicitation;
   Process? _process;
   bool _closed = false;
+  bool _exited = false;
   StreamSubscription<List<int>>? _stdoutSubscription;
   StreamSubscription<List<int>>? _stderrSubscription;
   final AssistantMcpFrameCodec _codec = AssistantMcpFrameCodec();
@@ -205,6 +206,7 @@ class AssistantMcpStdioTransport implements AssistantMcpTransport {
     _stderrSubscription = process.stderr.listen((List<int> chunk) {});
     unawaited(
       process.exitCode.then((int code) {
+        _exited = true;
         _failAll(const AssistantChatException('MCP 连接失败，请检查程序、地址与凭据'));
       }),
     );
@@ -368,14 +370,30 @@ class AssistantMcpStdioTransport implements AssistantMcpTransport {
     _failAll(const AssistantChatException('MCP 连接已启动或关闭'));
     final Process? process = _process;
     _process = null;
-    if (process != null) {
+    if (process != null && !_exited) {
+      try {
+        await process.stdin.close();
+      } on Object {
+        // 管道可能已随子进程断开。
+      }
+      try {
+        await process.exitCode.timeout(const Duration(milliseconds: 400));
+        _exited = true;
+        return;
+      } on TimeoutException {
+        // 子进程未在宽限期内自行退出，按进程树强制终止。
+      }
       if (Platform.isWindows) {
-        await Process.run('taskkill', <String>[
-          '/PID',
-          '${process.pid}',
-          '/T',
-          '/F',
-        ]);
+        try {
+          await Process.run('taskkill', <String>[
+            '/PID',
+            '${process.pid}',
+            '/T',
+            '/F',
+          ]).timeout(const Duration(seconds: 3));
+        } on Object {
+          process.kill();
+        }
       } else {
         process.kill();
       }

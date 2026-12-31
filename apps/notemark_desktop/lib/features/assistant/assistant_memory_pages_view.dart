@@ -2,9 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:notemark_ai/notemark_ai.dart';
 import 'package:notemark_design_system/notemark_design_system.dart';
 
+import '../settings/ai_display_helpers.dart';
 import 'assistant_service.dart';
 
-/// 项目活文档（Pages / Mental Models）浏览与编辑对话框。
+/// 项目活文档浏览与编辑对话框（双栏发丝线布局）。
 class AssistantMemoryPagesDialog extends StatefulWidget {
   const AssistantMemoryPagesDialog({
     super.key,
@@ -30,6 +31,7 @@ class _AssistantMemoryPagesDialogState
   final TextEditingController _body = TextEditingController();
   bool _loading = true;
   bool _saving = false;
+  String? _error;
 
   @override
   void initState() {
@@ -45,26 +47,39 @@ class _AssistantMemoryPagesDialogState
   }
 
   Future<void> _load() async {
-    final List<AssistantMemoryPage> pages = await widget.service
-        .loadMemoryPages(widget.spaceId, widget.projectId);
-    if (!mounted) return;
-    setState(() {
-      _pages = pages;
-      _loading = false;
-      _syncEditors();
-    });
+    try {
+      final List<AssistantMemoryPage> pages = await widget.service
+          .loadMemoryPages(widget.spaceId, widget.projectId);
+      if (!mounted) return;
+      setState(() {
+        _pages = pages;
+        _loading = false;
+        _error = null;
+        _syncEditors();
+      });
+    } on Object catch (error) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = '读取活文档失败：$error';
+        });
+      }
+    }
   }
 
   void _syncEditors() {
     final AssistantMemoryPage? current = _pages
-        .where((p) => p.slug == _selectedSlug)
+        .where((AssistantMemoryPage p) => p.slug == _selectedSlug)
         .firstOrNull;
     _summary.text = current?.summary ?? '';
     _body.text = current?.bodyMd ?? '';
   }
 
   Future<void> _save() async {
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
       await widget.service.saveMemoryPage(
         widget.spaceId,
@@ -77,13 +92,25 @@ class _AssistantMemoryPagesDialogState
       );
       await _load();
       if (mounted) NotemarkToast.show(context, '已保存并锁定为人工编辑');
+    } on Object catch (error) {
+      if (mounted) setState(() => _error = '保存失败：$error');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
   Future<void> _refresh() async {
-    setState(() => _saving = true);
+    final AssistantMemoryPage? current = _pages
+        .where((AssistantMemoryPage p) => p.slug == _selectedSlug)
+        .firstOrNull;
+    if (current?.userEdited == true) {
+      setState(() => _error = '该文档已人工编辑锁定，后台刷新不会覆盖；如需更新请在审校收件箱采纳提案或手动编辑。');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
       await widget.service.refreshMemoryPage(
         widget.spaceId,
@@ -91,6 +118,9 @@ class _AssistantMemoryPagesDialogState
         slug: _selectedSlug,
       );
       await _load();
+      if (mounted) NotemarkToast.show(context, '已从记忆刷新');
+    } on Object catch (error) {
+      if (mounted) setState(() => _error = '刷新失败：$error');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -99,79 +129,176 @@ class _AssistantMemoryPagesDialogState
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
     final AssistantMemoryPage? current = _pages
-        .where((p) => p.slug == _selectedSlug)
+        .where((AssistantMemoryPage p) => p.slug == _selectedSlug)
         .firstOrNull;
     return AlertDialog(
       title: const Text('项目活文档'),
       content: SizedBox(
-        width: 720,
-        height: 480,
+        width: 780,
+        height: 500,
         child: _loading
             ? const Center(child: NotemarkLoading())
-            : Row(
+            : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  SizedBox(
-                    width: 160,
-                    child: ListView(
-                      children: <Widget>[
-                        for (final String slug
-                            in AssistantMemoryPage.standardSlugs)
-                          ListTile(
-                            dense: true,
-                            selected: slug == _selectedSlug,
-                            title: Text(AssistantMemoryPage.titleForSlug(slug)),
-                            subtitle: _pages.any((p) => p.slug == slug && p.userEdited)
-                                ? const Text('人工锁定')
-                                : null,
-                            onTap: () => setState(() {
-                              _selectedSlug = slug;
-                              _syncEditors();
-                            }),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const VerticalDivider(width: 1),
+                  if (_error != null) ...<Widget>[
+                    NotemarkBanner(tone: NotemarkTone.warning, message: _error!),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  const AiHairlineRule(),
                   Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: AppSpacing.md),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          TextField(
-                            controller: _summary,
-                            decoration: const InputDecoration(
-                              labelText: 'L0 摘要（会话启动注入）',
-                              isDense: true,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        SizedBox(
+                          width: 176,
+                          child: ListView(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: AppSpacing.sm,
+                            ),
+                            children: <Widget>[
+                              for (final String slug
+                                  in AssistantMemoryPage.standardSlugs)
+                                _SlugItem(
+                                  title: AssistantMemoryPage.titleForSlug(slug),
+                                  locked: _pages.any(
+                                    (p) => p.slug == slug && p.userEdited,
+                                  ),
+                                  selected: slug == _selectedSlug,
+                                  onTap: () => setState(() {
+                                    _selectedSlug = slug;
+                                    _error = null;
+                                    _syncEditors();
+                                  }),
+                                ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          width: 1,
+                          color: scheme.onSurface.withValues(alpha: 0.08),
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              AppSpacing.lg,
+                              AppSpacing.md,
+                              0,
+                              0,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: AppSpacing.md,
+                              children: <Widget>[
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  spacing: AppSpacing.xs,
+                                  children: <Widget>[
+                                    Text(
+                                      '摘要（会话启动注入）',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            fontSize: AppTextSize.footnote,
+                                            fontWeight: FontWeight.w600,
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                                    TextField(
+                                      controller: _summary,
+                                      decoration: InputDecoration(
+                                        hintText: '一句话概括本页重点',
+                                        isDense: true,
+                                        filled: true,
+                                        fillColor: context.surfaces.subtle,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: AppSpacing.md,
+                                              vertical: 10,
+                                            ),
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            AppRadius.sm,
+                                          ),
+                                          borderSide: BorderSide(
+                                            color: scheme.onSurface.withValues(
+                                              alpha: 0.07,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    spacing: AppSpacing.xs,
+                                    children: <Widget>[
+                                      Text(
+                                        '正文（Markdown）',
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              fontSize: AppTextSize.footnote,
+                                              fontWeight: FontWeight.w600,
+                                              color: scheme.onSurfaceVariant,
+                                            ),
+                                      ),
+                                      Expanded(
+                                        child: TextField(
+                                          controller: _body,
+                                          maxLines: null,
+                                          expands: true,
+                                          textAlignVertical:
+                                              TextAlignVertical.top,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                height: 1.6,
+                                                fontFamily:
+                                                    NotemarkTheme.monoFont,
+                                                fontFamilyFallback:
+                                                    NotemarkTheme.monoFallback,
+                                              ),
+                                          decoration: InputDecoration(
+                                            hintText: '尚无内容，可手动编写或点「从记忆刷新」',
+                                            filled: true,
+                                            fillColor: context.surfaces.subtle,
+                                            contentPadding:
+                                                const EdgeInsets.all(
+                                                  AppSpacing.md,
+                                                ),
+                                            enabledBorder: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    AppRadius.sm,
+                                                  ),
+                                              borderSide: BorderSide(
+                                                color: scheme.onSurface
+                                                    .withValues(alpha: 0.07),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (current != null)
+                                  NotemarkNumeric(
+                                    'v${current.version} · 来源 ${current.sourceMemoryIds.length} 条'
+                                    '${current.userEdited ? ' · 人工锁定' : ''}',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      fontSize: AppTextSize.footnote,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: AppSpacing.sm),
-                          Expanded(
-                            child: TextField(
-                              controller: _body,
-                              maxLines: null,
-                              expands: true,
-                              textAlignVertical: TextAlignVertical.top,
-                              decoration: const InputDecoration(
-                                labelText: 'Markdown 正文',
-                                alignLabelWithHint: true,
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          if (current != null)
-                            Text(
-                              'v${current.version} · 来源记忆 ${current.sourceMemoryIds.length} 条'
-                              '${current.userEdited ? ' · 已人工编辑锁定' : ''}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -191,6 +318,67 @@ class _AssistantMemoryPagesDialogState
           child: const Text('保存'),
         ),
       ],
+    );
+  }
+}
+
+class _SlugItem extends StatelessWidget {
+  const _SlugItem({
+    required this.title,
+    required this.locked,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final bool locked;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadius.xs),
+      child: Container(
+        margin: const EdgeInsets.only(right: AppSpacing.sm, bottom: 2),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
+        decoration: BoxDecoration(
+          color: selected
+              ? scheme.primary.withValues(alpha: 0.12)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadius.xs),
+        ),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  color: selected ? scheme.primary : scheme.onSurface,
+                ),
+              ),
+            ),
+            if (locked)
+              Tooltip(
+                message: '已人工编辑锁定',
+                child: LucideIcon(
+                  'lock',
+                  size: 12,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

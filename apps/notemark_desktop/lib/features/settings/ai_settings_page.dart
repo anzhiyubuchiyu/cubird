@@ -276,6 +276,7 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
       context: context,
       builder: (BuildContext context) => AssistantPermissionPanel(
         config: config,
+        showPreferencesButton: false,
         onSave: (AiProviderConfig updated) =>
             _service.saveAssistantSettings(updated.toAssistantSettings()),
       ),
@@ -1592,17 +1593,20 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
                           AssistantSendWhileRunning value,
                           String label,
                           Key? key,
+                          bool enabled,
                         })
                       >[
                         (
                           value: AssistantSendWhileRunning.queue,
                           label: '排队发送',
                           key: const ValueKey<String>('ai-send-mode-queue'),
+                          enabled: true,
                         ),
                         (
                           value: AssistantSendWhileRunning.steer,
                           label: '插话发送',
                           key: const ValueKey<String>('ai-send-mode-steer'),
+                          enabled: true,
                         ),
                       ],
                       onChanged: (AssistantSendWhileRunning mode) => unawaited(

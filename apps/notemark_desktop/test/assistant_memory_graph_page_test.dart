@@ -19,6 +19,7 @@ import 'package:notemark_desktop/features/assistant/assistant_memory_graph_mindm
 import 'package:notemark_desktop/features/assistant/assistant_memory_graph_page.dart';
 import 'package:notemark_desktop/features/assistant/assistant_memory_graph_projection.dart';
 import 'package:notemark_desktop/features/assistant/assistant_memory_graph_view.dart';
+import 'package:notemark_desktop/features/settings/ai_display_helpers.dart';
 import 'package:notemark_desktop/features/assistant/assistant_service.dart';
 import 'package:path/path.dart' as p;
 
@@ -204,10 +205,10 @@ void main() {
     expect(find.text('session_store.dart'), findsNothing);
     expect(
       tester
-          .widget<SegmentedButton<AssistantGraphLens>>(
-            find.byType(SegmentedButton<AssistantGraphLens>),
+          .widget<AiSegmentedSwitch<AssistantGraphLens>>(
+            find.byType(AiSegmentedSwitch<AssistantGraphLens>),
           )
-          .segments
+          .items
           .last
           .enabled,
       isFalse,
@@ -636,10 +637,10 @@ void main() {
 
     // 切回记忆恢复用户原先的 2D 选择。
     tester
-        .widget<SegmentedButton<AssistantGraphLens>>(
-          find.byType(SegmentedButton<AssistantGraphLens>),
+        .widget<AiSegmentedSwitch<AssistantGraphLens>>(
+          find.byType(AiSegmentedSwitch<AssistantGraphLens>),
         )
-        .onSelectionChanged!(<AssistantGraphLens>{AssistantGraphLens.memory});
+        .onChanged(AssistantGraphLens.memory);
     await tester.pumpAndSettle();
     expect(find.text('2D'), findsOneWidget);
     expect(find.text('思维导图'), findsOneWidget);
@@ -699,34 +700,32 @@ void main() {
     expect(find.text('记忆'), findsOneWidget);
     expect(find.text('项目认知'), findsOneWidget);
     expect(find.text('全部来源'), findsNothing);
-    final SegmentedButton<AssistantGraphLens> strip = tester.widget(
-      find.byType(SegmentedButton<AssistantGraphLens>),
+    final AiSegmentedSwitch<AssistantGraphLens> strip = tester.widget(
+      find.byType(AiSegmentedSwitch<AssistantGraphLens>),
     );
-    expect(strip.segments.last.enabled, isFalse, reason: '没有索引时项目认知不可选');
-    expect(strip.selected, <AssistantGraphLens>{AssistantGraphLens.memory});
+    expect(strip.items.last.enabled, isFalse, reason: '没有索引时项目认知不可选');
+    expect(strip.value, AssistantGraphLens.memory);
     // 置灰项不改变来源；「记忆」仍可选。
-    strip.onSelectionChanged!(<AssistantGraphLens>{
-      AssistantGraphLens.cognition,
-    });
+    strip.onChanged(AssistantGraphLens.cognition);
     await tester.pumpAndSettle();
     expect(
       tester
-          .widget<SegmentedButton<AssistantGraphLens>>(
-            find.byType(SegmentedButton<AssistantGraphLens>),
+          .widget<AiSegmentedSwitch<AssistantGraphLens>>(
+            find.byType(AiSegmentedSwitch<AssistantGraphLens>),
           )
-          .selected,
-      <AssistantGraphLens>{AssistantGraphLens.memory},
+          .value,
+      AssistantGraphLens.memory,
       reason: '置灰项不改变来源轴',
     );
     await tester.tap(find.text('记忆'));
     await tester.pumpAndSettle();
     expect(
       tester
-          .widget<SegmentedButton<AssistantGraphLens>>(
-            find.byType(SegmentedButton<AssistantGraphLens>),
+          .widget<AiSegmentedSwitch<AssistantGraphLens>>(
+            find.byType(AiSegmentedSwitch<AssistantGraphLens>),
           )
-          .selected,
-      <AssistantGraphLens>{AssistantGraphLens.memory},
+          .value,
+      AssistantGraphLens.memory,
     );
     expect(tester.takeException(), isNull);
   });
@@ -736,7 +735,7 @@ void main() {
     await _pumpGraph(tester, 1220, projectRoot: fixture.path);
     await _waitAttached(tester);
     final Finder lensSelector = find.byType(
-      SegmentedButton<AssistantGraphLens>,
+      AiSegmentedSwitch<AssistantGraphLens>,
     );
     final double lensTop = tester.getRect(lensSelector).top;
     await _openMoreMenu(tester);
@@ -751,8 +750,8 @@ void main() {
     await _waitAttached(tester);
     expect(
       tester
-          .widget<SegmentedButton<AssistantGraphLens>>(lensSelector)
-          .segments
+          .widget<AiSegmentedSwitch<AssistantGraphLens>>(lensSelector)
+          .items
           .last
           .enabled,
       isFalse,
@@ -781,11 +780,11 @@ void main() {
   });
 
   testWidgets('项目下拉与 2D/3D 分段同一行等高，窄窗口内横向滚动不重叠', (WidgetTester tester) async {
-    // 分段控件的类型参数是页面私有的视图枚举，按标签向上找它的分段按钮。
+    // 分段控件的类型参数是页面私有的视图枚举，按标签向上找它的分段组件。
     final Finder modeSegment = find.ancestor(
       of: find.text('3D'),
       matching: find.byWidgetPredicate(
-        (Widget widget) => widget is SegmentedButton<Object?>,
+        (Widget widget) => widget is AiSegmentedSwitch<Object?>,
       ),
     );
     // 项目下拉带描边外框，量外框才能和不带描边的分段控件比高。
@@ -1332,19 +1331,15 @@ void main() {
     final (Directory _, Directory fixture) = _writeCodeFixture();
     await _pumpGraph(tester, 1220, projectRoot: fixture.path);
     await _waitAttached(tester);
-    SegmentedButton<AssistantGraphLens> lensStrip() =>
-        tester.widget(find.byType(SegmentedButton<AssistantGraphLens>));
-    expect(lensStrip().segments.last.enabled, isTrue);
-    expect(lensStrip().selected, <AssistantGraphLens>{
-      AssistantGraphLens.memory,
-    }, reason: '有索引的项目默认来源仍是记忆');
+    AiSegmentedSwitch<AssistantGraphLens> lensStrip() =>
+        tester.widget(find.byType(AiSegmentedSwitch<AssistantGraphLens>));
+    expect(lensStrip().items.last.enabled, isTrue);
+    expect(lensStrip().value, AssistantGraphLens.memory, reason: '有索引的项目默认来源仍是记忆');
 
     // A 上选「项目认知」并选中一个认知对象。
     await tester.tap(find.text('项目认知'));
     await tester.pumpAndSettle();
-    expect(lensStrip().selected, <AssistantGraphLens>{
-      AssistantGraphLens.cognition,
-    });
+    expect(lensStrip().value, AssistantGraphLens.cognition);
     await _searchFile(tester);
     final Finder directory = find.byType(ListView).first;
     final Finder target = find.descendant(
@@ -1361,10 +1356,8 @@ void main() {
         .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
         .onChanged!('other');
     await _waitAttached(tester);
-    expect(lensStrip().selected, <AssistantGraphLens>{
-      AssistantGraphLens.memory,
-    });
-    expect(lensStrip().segments.last.enabled, isFalse);
+    expect(lensStrip().value, AssistantGraphLens.memory);
+    expect(lensStrip().items.last.enabled, isFalse);
     expect(find.text('关系总览'), findsOneWidget);
     expect(find.text('lib/persist/session_store.dart'), findsNothing);
     expect(
@@ -1384,10 +1377,8 @@ void main() {
         .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
         .onChanged!('project');
     await _waitAttached(tester);
-    expect(lensStrip().segments.last.enabled, isTrue);
-    expect(lensStrip().selected, <AssistantGraphLens>{
-      AssistantGraphLens.memory,
-    }, reason: '切项目把来源轴重置为记忆，不恢复上一项目的「项目认知」');
+    expect(lensStrip().items.last.enabled, isTrue);
+    expect(lensStrip().value, AssistantGraphLens.memory, reason: '切项目把来源轴重置为记忆，不恢复上一项目的「项目认知」');
     expect(tester.takeException(), isNull);
   });
   testWidgets('思维导图在页面里也能滚轮缩放与拖拽平移', (WidgetTester tester) async {
