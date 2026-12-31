@@ -42,9 +42,9 @@ void main() {
         _rec('g1', '回答默认使用中文', kind: AssistantMemoryKind.preference),
       ],
     );
-    expect(result.text, contains('【项目常驻约束｜数据】'));
-    expect(result.text, contains('【项目记忆概览｜需要全文请调 memory_pages】'));
-    expect(result.text, contains('【跨项目偏好｜数据】'));
+    expect(result.text, contains('[Pinned Project Constraints | Data]'));
+    expect(result.text, contains('[Project Memory Overview | Call memory_pages for full text]'));
+    expect(result.text, contains('[Cross-Project Preferences | Data]'));
     expect(result.ids, containsAll(<String>['m1', 'g1']));
   });
 
@@ -74,7 +74,7 @@ void main() {
       maxRecords: 8,
       maxCharacters: 900,
     );
-    expect(built.text, contains('【相关历史记忆｜L0 索引｜需要详情请调 memory_get】'));
+    expect(built.text, contains('[Relevant Historical Memories | L0 Index | Call memory_get for details]'));
     expect(built.text, contains('refs:lib/persist/session.dart'));
     expect(built.text, contains('conflicted!'));
     expect(built.ids, equals(<String>['mem_01', 'mem_02']));

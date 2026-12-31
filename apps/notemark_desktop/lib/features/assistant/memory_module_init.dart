@@ -48,54 +48,61 @@ abstract final class MemoryModuleInit {
     required bool reinitializing,
   }) {
     final String label = projectName.trim().isEmpty
-        ? '当前项目'
+        ? 'the current project'
         : projectName.trim();
     final StringBuffer buffer = StringBuffer()
-      ..writeln('为项目「$label」初始化模块节点。')
+      ..writeln('Initialize memory module nodes for project "$label".')
       ..writeln()
-      ..writeln('这一步只产出模块清单：把本项目归纳成模块树，让用户一眼看懂项目被分成哪些知识模块。')
-      ..writeln()
-      ..writeln('可以读取的数据：')
       ..writeln(
-        '- 当前会话的工作目录就是本项目根：用 read / bash 直接读这里的文件与目录，'
-        '不要读同级其它目录里的项目内容。',
+        'This step produces only the module list: organize this project into a module tree so the user can quickly see how knowledge modules are structured.',
+      )
+      ..writeln()
+      ..writeln('Available sources:')
+      ..writeln(
+        '- The current session working directory is the project root: read files and directories here with read / bash; do not inspect sibling project directories.',
       )
       ..writeln(
-        '- 本项目记忆：用 memory_search / memory_get 读取（项目参数由会话自带，不需要手填；'
-        '查未归类记忆时 module 传「$unclassifiedModuleName」）。',
+        '- Project memories: read via memory_search / memory_get (the project parameter is bound automatically; pass "$unclassifiedModuleName" as module to query unclassified memories).',
       )
       ..writeln(
         hasIndex
-            ? '- 本项目已接入代码索引，可用 codebase_search_graph 查询符号和文件，辅助模块划分。'
-            : '- 本项目没有接入代码索引，objectRefs 一律留空数组。',
+            ? '- A code index is available; use codebase_search_graph to inspect symbols and files to guide module grouping.'
+            : '- No code index is available; leave objectRefs as an empty array for every module.',
       )
       ..writeln(
         reinitializing
-            ? '- 本项目已有模块清单：先用 memory_modules(action: "list") 读取现有模块，'
-                  '重新归纳时优先沿用仍然成立的路径与说明，不要无故改名或丢掉有效分区。'
-            : '- 本项目还没有模块清单：不需要先读取模块。',
+            ? '- This project already has a module list: call memory_modules(action: "list") first, and keep still-valid paths and summaries instead of renaming or dropping useful groups unnecessarily.'
+            : '- This project does not have a module list yet; do not read existing modules first.',
       )
       ..writeln()
-      ..writeln('模块树规则：')
+      ..writeln('Module tree rules:')
       ..writeln(
-        '- 模块数量按项目实际复杂度决定，不要凑数，也不要过度拆分；提交的模块总数不超过 $maxModules 个（父级路径由程序补出，不计入）。',
+        '- Size the tree to match the actual complexity of the project without padding or over-splitting; submit at most $maxModules modules (parent paths are auto-generated and do not count toward the limit).',
       )
-      ..writeln('- 每个模块给出完整路径，父级用 / 分隔（例如「研发/编辑器」）；父级不必单独列出。')
-      ..writeln('- 路径是规范的相对路径：不含空段、点段（. 或 ..）、冒号与不可见字符，不以 / 开头或结尾。')
-      ..writeln('- 路径里不要使用「未分类」作为模块名：它是记忆挂不上模块时由图谱合成的兜底节点。')
-      ..writeln('- summary 用一句话说明模块如何帮助组织记忆与导航。')
       ..writeln(
-        '- objectRefs 只引用实际相关的项目文件，格式为 code:仓库相对路径，例如 code:lib/main.dart。没有对象就留空数组。',
+        '- Provide each module as a full path separated by / (for example, "engineering/editor"); parent paths do not need to be listed separately.',
+      )
+      ..writeln(
+        '- Paths must be canonical relative paths: no empty segments, dot segments (. or ..), colons, or invisible characters, and no leading or trailing /.',
+      )
+      ..writeln(
+        '- Do not use "$unclassifiedModuleName" as a module name; it is reserved for the graph fallback node.',
+      )
+      ..writeln(
+        '- Write summary as one concise sentence explaining how the module helps organize memories and navigation (matching the project language).',
+      )
+      ..writeln(
+        '- objectRefs may only reference relevant project files as code:<repo-relative-path>, e.g., code:lib/main.dart. Leave empty if none apply.',
       )
       ..writeln()
       ..writeln(
         reinitializing
-            ? '本项目已有模块清单，这次是重新初始化：提交后整体覆盖现有模块清单，记忆记录本身不受影响。'
-            : '本项目还没有模块清单：提交后写入模块清单，记忆记录本身不受影响。',
+            ? 'This is a reinitialization: submitting will replace the existing module list; memory records themselves are unaffected.'
+            : 'This project does not have a module list yet: submitting will create the module list; memory records themselves are unaffected.',
       )
       ..writeln(
-        '完成后调用 memory_modules(action: "initialize", modules: [...]) 一次性提交完整模块树；工具返回校验错误时按错误信息修正后重新提交。'
-        '不要写记忆正文，也不要改动现有记忆的模块归属。最后用一句话报告模块数量和覆盖范围。',
+        'When ready, call memory_modules(action: "initialize", modules: [...]) once with the complete module tree. If validation fails, fix the reported issues and resubmit. '
+        'Do not write memory records or change module assignments on existing memories. Finish with a one-sentence summary of the module count and coverage.',
       );
     return buffer.toString();
   }

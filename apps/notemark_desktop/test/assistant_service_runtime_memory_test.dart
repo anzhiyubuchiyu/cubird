@@ -367,17 +367,17 @@ void main() {
     await runTurn(projectId: 'p1', gateway: gateway);
 
     final String prompt = gateway.prompts.first;
-    expect(prompt, contains('本项目可用模块'));
+    expect(prompt, contains('Available modules for this project:'));
     expect(prompt, contains('- 研发/编辑器'));
     expect(prompt, contains('- 研发/索引'));
-    expect(prompt, contains('module 必须从上面列表中选择完整路径'));
+    expect(prompt, contains('Select an exact full path from the list above for module'));
 
     final _RememberAgentGateway empty = _RememberAgentGateway(<String, dynamic>{
       'kind': 'fact',
       'text': '随意一条',
     })..suppressToolCall = true;
     await runTurn(projectId: 'p2', gateway: empty, conversationId: 'c2');
-    expect(empty.prompts.first, contains('记忆模块只是导航路标'));
+    expect(empty.prompts.first, contains('Memory modules are navigation labels only.'));
     expect(empty.prompts.first, isNot(contains('研发/编辑器')));
   });
 }

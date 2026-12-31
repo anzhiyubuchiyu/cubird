@@ -412,7 +412,7 @@ final List<AssistantToolSpec> desktopToolSpecs = [
 final _memoryTools = [
   _tool(
     'memory_search',
-    '搜索项目记忆（FTS5 混合检索、中文 trigram、图谱扩展与时间衰减），返回紧凑 L0 索引。需要正文时请调用 memory_get。',
+    'Search project and global memories (FTS5 hybrid retrieval, trigram matching, graph expansion, and time decay). Returns a compact L0 index; call memory_get for full content.',
     access: _memoryRead,
     fields: {
       'query': _text,
@@ -421,7 +421,7 @@ final _memoryTools = [
       ),
       'scope': _choice(['project', 'global', 'all']),
       'module': _text,
-      'fileRef': _hint('按关联文件过滤，格式为 code:仓库相对路径'),
+      'fileRef': _hint('Filter by linked file using code:<repo-relative-path>'),
       'asOfMs': {'type': 'integer', 'minimum': 0},
       'includeSuperseded': {'type': 'boolean'},
       'order': _choice(['score', 'recent']),
@@ -432,14 +432,14 @@ final _memoryTools = [
   ),
   _tool(
     'memory_get',
-    '按 id 批量读取记忆的 L2 完整正文、原话摘录、实体与引用核验状态。',
+    'Batch-read full L2 memory records by id, including body, raw quote, entities, and reference verification status.',
     access: _memoryRead,
     fields: {'ids': _array(_text, max: 20)},
     required: ['ids'],
   ),
   _tool(
     'memory_timeline',
-    '按记忆 id 或时间范围查看演进时间线与 supersedes 取代链。',
+    'Inspect the evolution timeline and supersedes chain by memory id or time range.',
     access: _memoryRead,
     fields: {
       'id': _text,
@@ -450,14 +450,14 @@ final _memoryTools = [
   ),
   _tool(
     'memory_trace',
-    '回溯某条记忆对应的来源会话与原始消息摘录。',
+    'Trace a memory back to its source conversation and original message excerpts.',
     access: _memoryRead,
     fields: {'id': _text},
     required: ['id'],
   ),
   _tool(
     'memory_save',
-    '保存一条可长期复用的事实、偏好、决定、踩坑经验、硬约束或任务交接态。自动脱敏并检测重复/冲突。',
+    'Save a reusable long-term fact, preference, decision, lesson, constraint, or handoff state. Automatically sanitizes sensitive data and checks for duplicates or conflicts.',
     access: _memoryWrite,
     fields: {
       'kind': _choice([
@@ -474,16 +474,16 @@ final _memoryTools = [
       'rawQuote': {..._text, 'maxLength': 600},
       'scope': _choice(['project', 'global']),
       'entities': _array(_text, max: 8),
-      'objectRefs': _array(_hint('关联对象，支持 code:相对路径 / symbol:限定名 / doc:id'), max: 8),
+      'objectRefs': _array(_hint('Linked objects: code:<relative-path>, symbol:<qualified-name>, or doc:<id>'), max: 8),
       'module': _text,
-      'supersedesId': _hint('若明确取代某条旧记忆，传入旧记忆 id'),
+      'supersedesId': _hint('ID of the older memory explicitly replaced by this entry'),
       'pinned': {'type': 'boolean'},
     },
     required: ['kind', 'body'],
   ),
   _tool(
     'memory_revise',
-    '修订记忆、用新内容取代旧记忆、置顶/取消置顶或提交遗忘提案。',
+    'Correct a memory, supersede an older memory with new content, pin or unpin it, or submit a forget proposal.',
     access: _memoryWrite,
     fields: {
       'id': _text,
@@ -507,7 +507,7 @@ final _memoryTools = [
   ),
   _tool(
     'memory_pages',
-    '读取或请求刷新项目活文档（overview / conventions / decisions / preferences）。',
+    'List, read, or request a refresh of project living docs (overview / conventions / decisions / preferences).',
     access: _memoryRead,
     fields: {'slug': _text},
     actions: {
@@ -519,13 +519,13 @@ final _memoryTools = [
   ),
   _tool(
     'memory_modules',
-    '读取或整体覆盖项目记忆模块树；仅在用户明确要求初始化或重建时使用 initialize。',
+    'List or replace the project memory module tree. Use initialize only when the user explicitly asks to initialize or rebuild modules.',
     access: _memoryRead,
     fields: {
       'modules': _array(
         _object(
           {
-            'path': _hint('以 / 分隔的完整模块路径'),
+            'path': _hint('Full module path separated by /'),
             'summary': _text,
             'objectRefs': _array(_text),
           },

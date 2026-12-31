@@ -1135,11 +1135,11 @@ void main() {
       contains('memory_modules(action: "initialize"'),
       reason: '提示词要求模型用工具提交模块树',
     );
-    expect(service.createdDraft, contains('模块树规则'));
-    expect(service.createdDraft, contains('父级不必单独列出'));
+    expect(service.createdDraft, contains('Module tree rules:'));
+    expect(service.createdDraft, contains('parent paths do not need to be listed separately'));
     expect(
       service.createdDraft,
-      contains('本项目还没有模块清单'),
+      contains('does not have a module list yet'),
       reason: '初始化沿用首次归纳提示词',
     );
     expect(
@@ -1167,11 +1167,11 @@ void main() {
 
     expect(service.createConversationCalls, 1);
     expect(service.createdTitle, contains('重建'));
-    expect(service.createdDraft, contains('重新初始化'));
-    expect(service.createdDraft, contains('覆盖现有模块清单'));
+    expect(service.createdDraft, contains('reinitialization'));
+    expect(service.createdDraft, contains('replace the existing module list'));
     expect(
       service.createdDraft,
-      isNot(contains('本项目还没有模块清单')),
+      isNot(contains('does not have a module list yet')),
       reason: '重建不沿用首次归纳的说明',
     );
     expect(tester.takeException(), isNull);

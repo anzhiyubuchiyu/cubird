@@ -328,7 +328,7 @@ void main() {
     // 轮后不再发起提炼；这里只有主对话模型请求本身。
     expect(gateway.streamCalls, 0);
     expect(gateway.request, isNotNull);
-    expect(gateway.request!.systemPrompt, contains('记忆系统采用 L0/L1/L2 渐进披露'));
+    expect(gateway.request!.systemPrompt, contains('Memory uses L0/L1/L2 progressive disclosure'));
     expect(gateway.request!.systemPrompt, isNot(contains('当前轮记忆节点 ID')));
 
     final AssistantMemoryGraphSnapshot graph = await service
@@ -385,7 +385,7 @@ void main() {
           )
           .toList();
 
-      expect(gateway.request!.systemPrompt, isNot(contains('记忆系统采用 L0/L1/L2 渐进披露')));
+      expect(gateway.request!.systemPrompt, isNot(contains('Memory uses L0/L1/L2 progressive disclosure')));
     });
   }
 }

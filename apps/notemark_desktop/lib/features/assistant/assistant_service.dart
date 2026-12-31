@@ -1849,15 +1849,17 @@ class AssistantService {
   static const String _assistantSettingsPreferenceKey = 'ai.assistantSettings';
 
   static const String _runtimeMemoryInstruction =
-      '记忆系统采用 L0/L1/L2 渐进披露：先看注入的 L0 索引或调 memory_search，需要正文时再调 memory_get。'
-      '只保存长期复用的事实、偏好、决定、踩坑经验、硬约束或交接态（memory_save）；决策变更请用 memory_revise(supersede)。';
+      'Memory uses L0/L1/L2 progressive disclosure: check the injected L0 index or call memory_search first, then call memory_get for full details. '
+      'Save only durable facts, preferences, decisions, lessons, constraints, or handoff state with memory_save; use memory_revise(supersede) when a decision changes.';
 
   /// 可用模块清单注入：写记忆时模块只能挂到本项目已初始化的路径上。
   static String _memoryModuleInstruction(List<String> paths) {
-    if (paths.isEmpty) return '记忆模块只是导航路标。尚未初始化，保存时留空归入未分类。';
-    return '记忆模块只是导航路标。本项目可用模块\n'
+    if (paths.isEmpty) {
+      return 'Memory modules are navigation labels only. None are initialized for this project; leave module empty when saving.';
+    }
+    return 'Memory modules are navigation labels only. Available modules for this project:\n'
         '${paths.map((path) => '- $path').join('\n')}\n'
-        'module 必须从上面列表中选择完整路径，无匹配则留空。';
+        'Select an exact full path from the list above for module, or leave it empty if none matches.';
   }
 
   /// 本项目已初始化的模块路径；提示词列出全部可用模块（写入上限一致）。

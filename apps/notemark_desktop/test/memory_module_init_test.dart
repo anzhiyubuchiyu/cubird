@@ -9,20 +9,20 @@ void main() {
         hasIndex: false,
         reinitializing: false,
       );
-      expect(prompt, contains('为项目「鹈鹕测试」初始化模块节点'));
+      expect(prompt, contains('Initialize memory module nodes for project "鹈鹕测试"'));
       expect(prompt, contains('memory_search / memory_get'));
       expect(prompt, contains('memory_modules(action: "initialize"'));
-      expect(prompt, contains('父级不必单独列出'));
+      expect(prompt, contains('parent paths do not need to be listed separately'));
       expect(prompt, contains('未分类'));
-      expect(prompt, contains('objectRefs 一律留空数组'));
+      expect(prompt, contains('leave objectRefs as an empty array'));
       expect(prompt, isNot(contains('codebase_search_graph')));
-      expect(prompt, contains('本项目还没有模块清单'));
+      expect(prompt, contains('does not have a module list yet'));
       expect(
         prompt,
-        contains('当前会话的工作目录就是本项目根'),
+        contains('current session working directory is the project root'),
         reason: '模型必须知道在项目根里读文件，不能跑去同级目录',
       );
-      expect(prompt, contains('不要读同级其它目录里的项目内容'));
+      expect(prompt, contains('do not inspect sibling project directories'));
       expect(prompt, isNot(contains('memory_modules(action: "list")')));
     });
 
@@ -32,14 +32,14 @@ void main() {
         hasIndex: true,
         reinitializing: true,
       );
-      expect(prompt, contains('为项目「当前项目」初始化模块节点'));
+      expect(prompt, contains('Initialize memory module nodes for project "the current project"'));
       expect(prompt, contains('codebase_search_graph'));
-      expect(prompt, contains('重新初始化'));
-      expect(prompt, contains('覆盖现有模块清单'));
-      expect(prompt, contains('记忆记录本身不受影响'));
+      expect(prompt, contains('reinitialization'));
+      expect(prompt, contains('replace the existing module list'));
+      expect(prompt, contains('memory records themselves are unaffected'));
       expect(prompt, contains('memory_modules(action: "list")'), reason: '重新初始化要先看现有模块清单');
-      expect(prompt, contains('优先沿用仍然成立的路径与说明'));
-      expect(prompt, contains('code:仓库相对路径'));
+      expect(prompt, contains('keep still-valid paths and summaries'));
+      expect(prompt, contains('code:<repo-relative-path>'));
     });
   });
 

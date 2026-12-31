@@ -48,22 +48,23 @@ class MemoryDistiller {
   static const double maxDistilledConfidence = 0.85;
 
   static const String _systemPrompt = '''
-你是长期记忆蒸馏器。只从用户与助手的新增对话片段中提取具有长期复用价值的项目事实、用户偏好、架构决定、踩坑经验、硬约束或任务交接态。
-严格规则：
-1. 不存对话原文、寒暄、临时调试输出、代码全文、敏感凭据或无依据的推测。
-2. 优先保留用户明确表达的决策、约定与纠偏。
-3. 没有值得长期保存的内容时返回 {"items":[]}。
-4. 最多输出 5 条，严格返回 JSON 对象（不要 Markdown 代码块）：
+You are a long-term memory distiller. Extract only durable, reusable project facts, user preferences, architectural decisions, lessons learned, hard constraints, or task handoff states from the new conversation messages.
+Strict rules:
+1. Do not store raw transcripts, small talk, transient debug output, full source files, sensitive credentials, or unsupported speculation.
+2. Prioritize explicit user decisions, conventions, and corrections.
+3. Write title, summary, body, and rawQuote in the same language as the conversation.
+4. If nothing is worth keeping long-term, return {"items":[]}.
+5. Output at most 5 items as a strict JSON object with no Markdown code fences:
 {
   "items": [
     {
       "kind": "fact|preference|decision|lesson|constraint|handoff",
-      "title": "不超过60字的简短标题",
-      "summary": "不超过160字的一句话要点",
-      "body": "精简完整正文",
-      "rawQuote": "对应的关键原话（可选）",
-      "entities": ["实体1"],
-      "objectRefs": ["code:仓库相对路径"],
+      "title": "Short title (max 60 characters)",
+      "summary": "One-sentence summary (max 160 characters)",
+      "body": "Concise complete body",
+      "rawQuote": "Key verbatim quote (optional)",
+      "entities": ["entity1"],
+      "objectRefs": ["code:<repo-relative-path>"],
       "confidence": 0.7
     }
   ]
