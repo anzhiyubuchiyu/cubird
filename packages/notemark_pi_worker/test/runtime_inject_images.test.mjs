@@ -76,7 +76,6 @@ test('运行中注入的引导消息图片字节进入 provider 请求体，并�
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '本轮输入', images: [] },
-      maxTurns: 2,
     }, recorder);
 
     assert.equal(error, undefined, `不应失败：${error?.message}`);

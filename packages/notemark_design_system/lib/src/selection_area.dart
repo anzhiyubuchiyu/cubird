@@ -85,11 +85,17 @@ class _NotemarkSelectionAreaState extends State<NotemarkSelectionArea> {
   void initState() {
     super.initState();
     NotemarkPointerSignal.instance.addListener(_handleGlobalPointerDown);
+    NotemarkPointerSignal.instance.addSelectionDismissListener(
+      _handleSelectionDismiss,
+    );
   }
 
   @override
   void dispose() {
     NotemarkPointerSignal.instance.removeListener(_handleGlobalPointerDown);
+    NotemarkPointerSignal.instance.removeSelectionDismissListener(
+      _handleSelectionDismiss,
+    );
     _highlight.dispose();
     super.dispose();
   }
@@ -112,11 +118,21 @@ class _NotemarkSelectionAreaState extends State<NotemarkSelectionArea> {
   /// 刚拖好的选区清掉，随后的复制只能拿到空内容。
   void _handleGlobalPointerDown(PointerDownEvent event) {
     if (!mounted || !_hasSelection) return;
+    // 选区右键菜单展开期间一律不动选区：收起菜单的那次点击落在菜单的点击层
+    // 上，点菜单项与点菜单外都算同一种按下，分不开。菜单收起后由
+    // [NotemarkSelectionCopyMenu] 显式通知收起选区，点菜单项时则保留。
+    if (NotemarkSelectionMenuGuard.isOpen) return;
     if (event.buttons & kSecondaryButton != 0) return;
     final SelectionAreaState? area = _areaKey.currentState;
     if (area == null) return;
     if (_isPointInSelection(event.position)) return;
     area.selectableRegion.clearSelection();
+  }
+
+  /// 选区右键菜单收起：把本容器的选区一并收掉。
+  void _handleSelectionDismiss() {
+    if (!mounted || !_hasSelection) return;
+    _areaKey.currentState?.selectableRegion.clearSelection();
   }
 
   /// 落点是否落在当前选区的绘制矩形内。

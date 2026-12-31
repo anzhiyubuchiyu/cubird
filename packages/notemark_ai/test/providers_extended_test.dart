@@ -37,7 +37,7 @@ void main() {
     }
   });
 
-  test('旧供应商配置归一为自定义并保留推理档位', () {
+  test('供应商配置保留 Pi 原生 providerId 与推理档位', () {
     const AiProviderConfig config = AiProviderConfig(
       providerId: 'deepseek',
       protocol: AiProtocol.chatCompletions,
@@ -48,10 +48,10 @@ void main() {
     final AiProviderConfig restored = AiProviderConfig.fromJson(
       <String, dynamic>{...config.toJson(), 'protocol': 'openai-compatible'},
     );
-    expect(restored.providerId, 'custom');
+    expect(restored.providerId, 'deepseek');
     expect(restored.protocol, AiProtocol.chatCompletions);
     expect(restored.reasoningEffort, 'minimal');
-    expect(restored.displayName, '自定义');
+    expect(restored.displayName, 'deepseek');
     expect(restored.workspaceDirectory, isEmpty);
 
     final AiProviderConfig withWorkspace = config.copyWith(

@@ -11,10 +11,12 @@ class AssistantMemoryGraphDialog extends StatefulWidget {
     super.key,
     required this.service,
     required this.spaceId,
+    this.projectId = '',
   });
 
   final AssistantService service;
   final String spaceId;
+  final String projectId;
 
   @override
   State<AssistantMemoryGraphDialog> createState() =>
@@ -43,13 +45,18 @@ class AssistantMemoryGraphDialogState
 
   Future<void> _load() async {
     try {
-      final List<AssistantMemoryModule> modules = await widget.service
-          .loadMemoryModules(widget.spaceId);
+      final List<AssistantMemoryModule> modules = widget.projectId.isEmpty
+          ? await widget.service.loadMemoryModules(widget.spaceId)
+          : await widget.service.loadProjectModules(
+              widget.spaceId,
+              widget.projectId,
+            );
       final Map<String, int> counts = await widget.service.memoryModuleCounts(
         widget.spaceId,
         <String>[
           for (final AssistantMemoryModule module in modules) module.name,
         ],
+        projectId: widget.projectId.isEmpty ? null : widget.projectId,
       );
       if (!mounted) {
         return;
@@ -76,7 +83,11 @@ class AssistantMemoryGraphDialogState
       setState(() => _error = '模块名称不能为空。');
       return;
     }
-    await widget.service.createMemoryModule(widget.spaceId, name);
+    await widget.service.createMemoryModule(
+      widget.spaceId,
+      name,
+      projectId: widget.projectId,
+    );
     _newName.clear();
     await _load();
   }

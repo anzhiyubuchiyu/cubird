@@ -1,10 +1,7 @@
 import 'providers.dart';
 
-/// 供应商档案：稳定 id、显示名与完整模型参数。
-///
-/// [id] 是档案的存储主键：密钥键为 `ai.apiKey.<id>`，供应商地址键为
-/// `ai.provider.baseUrl.<id>`；[config] 里的 `apiKey` 与 `baseUrl` 属于连接与
-/// 密钥信息，由仓储从安全存储合并，偏好库只保存其余字段。
+/// 供应商档案：由 Pi `models.json` / `auth.json` / `settings.json` 派生的
+/// 兼容视图，包含稳定 id（`providerId/modelId`）、显示名与完整模型参数。
 class AiProviderProfile {
   const AiProviderProfile({
     required this.id,

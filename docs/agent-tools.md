@@ -27,7 +27,7 @@
 
 [会话适配层](../packages/notemark_pi_worker/src/pi_session.mjs) 通过 `registerTool` 装配工具，使用公开事件处理权限、上下文和模型请求。轮次上限串接 `Agent.finishTurn`，先执行 Pi 自身的回调，再决定是否结束工具循环。会话释放依次执行中止、扩展关闭通知和销毁。
 
-升级时在 `packages/notemark_pi_worker` 运行 `npm run verify:pi`。该命令构建 Worker、运行 Node 测试，并用桌面端真实目录、Dart 网关与本地模拟模型服务检验打包产物。跨语言检查需要已解析依赖的 Flutter 工作区，覆盖中文检索首位命中、工具声明体积、技能点名、工具回调与跨轮收起。
+升级时在 `packages/notemark_pi_worker` 运行 `npm run verify:pi`。该命令构建 Worker、运行 Node 测试，并用桌面端真实目录、Dart 网关与本地模拟模型服务检验打包产物。跨语言检查需要已解析依赖的 Flutter 工作区，覆盖按需检索首位命中、工具声明体积、技能点名、工具回调与跨轮收起。
 
 ### 调用结果与报文
 
@@ -60,7 +60,7 @@ Pi 报文的 `diagnostics` 以 `runId`、`sequence` 和 `requestId` 关联每次
 
 ## 工具清单
 
-Cubird 的 67 个内置函数由 `desktopToolSpecs` 定义。`action` 选择同组操作，执行时按具体动作检查权限。内置函数页保存个人开关，权限面板按当前配置显示可用数量和限制原因。Pi 自带工具、用户配置的 MCP 和内置项目查询工具单独管理。
+Cubird 的 69 个内置函数由 `desktopToolSpecs` 定义。`action` 选择同组操作，执行时按具体动作检查权限。内置函数页保存个人开关，权限面板按当前配置显示可用数量和限制原因。Pi 自带工具、用户配置的 MCP 和内置项目查询工具单独管理。
 
 项目认知工具使用 `codebase_` 前缀。用 `codebase_get_architecture` 了解结构，`codebase_search_graph` 查找符号，`codebase_trace_path` 跟踪调用，`codebase_detect_changes` 查看改动影响。宿主绑定项目、启动后台索引并核对索引目录。模型只能发起当前项目的查询。索引建立中或不可用时，可以直接核对源码。
 
@@ -71,7 +71,7 @@ Cubird 的 67 个内置函数由 `desktopToolSpecs` 定义。`action` 选择同�
 | 笔记 | `read_notes`、`read_note` | `create_note`、`write_note`、`write_notes`、`edit_note`、`note_block`、`manage_note` |
 | 知识库 | `read_library_items`、`read_library_item`、`list_tags`、`search_links` | `create_library_item`、`write_library_item`、`edit_library_item`、`library_block`、`manage_library_item`、`tag_update`、`link_update` |
 | 待办任务 | `read_todos` | `todo_update` |
-| 记忆库 | `read_memory_graph`、`search_memory_graph`、`list_memory_modules` | `remember_memory`、`write_memory_graph`、`initialize_memory_modules` |
+| 记忆库 | `memory_search`、`memory_get`、`memory_timeline`、`memory_trace`、`memory_pages`（`list`/`read`）、`memory_modules`（`list`） | `memory_save`、`memory_revise`、`memory_pages`（`refresh`）、`memory_modules`（`initialize`） |
 
 - 笔记与文档的列表入口用 `list` / `search`；单项读取用 `body` / `editor` / `outline`。编辑器视图返回实时块、选区和 `snapshot_token`。
 - `edit_note` 和 `edit_library_item` 用 `append` / `replace` / `patch` 局部修改；`replace` 默认只替换第一处，`all: true` 替换全部。块操作用 `insert` / `delete` / `move`，整篇替换用写入入口。
@@ -89,7 +89,7 @@ Cubird 的 67 个内置函数由 `desktopToolSpecs` 定义。`action` 选择同�
 
 ### 工具发现与分组
 
-“工具按需检索”由 `toolSearchEnabled` 控制。关闭时，当前角色获准的宿主工具全部直接声明。开启后，35 个业务入口具备按需加载资格，具体数量由当前授权决定。数据工具沿用 `AssistantToolSpec.dataAccess.domain`，其余组由工具规格指定。
+“工具按需检索”由 `toolSearchEnabled` 控制。关闭时，当前角色获准的宿主工具全部直接声明。开启后，37 个业务入口具备按需加载资格，具体数量由当前授权决定。数据工具沿用 `AssistantToolSpec.dataAccess.domain`，其余组由工具规格指定。
 
 | 入口 | 首次请求与使用方式 |
 | --- | --- |
@@ -136,17 +136,17 @@ Cubird 的 67 个内置函数由 `desktopToolSpecs` 定义。`action` 选择同�
 
 ### 记忆与技能
 
-`remember_memory` 保存用户明确表达且有长期价值的偏好、约定、决定和确认事实。涉及代码时可通过 `objectRefs` 关联当前项目内实际存在的文件，格式为 `code:lib/main.dart`。每条记忆最多关联 8 个文件。代码结构和调用关系由索引提供，无需复制进记忆。
+`memory_save` 保存可长期复用的 `fact`、`preference`、`decision`、`lesson`、`constraint` 与 `handoff`（L0/L1/L2 结构），内置 `<private>` 剥离、凭据脱敏与私钥拦截，并执行精确去重、相似矛盾检测与 `supersede` 双时态取代链。`objectRefs` 支持 `code:<相对路径>`、`symbol:<限定名>`、`doc:<id>`，每条记忆最多 8 项；`code:` 路径会校验当前项目存在性与符号链接边界。
 
-`runtimeMemoryEnabled` 独立控制记忆写入，子代理继承父代理的开关。开启后即使文档权限为只读也可写入记忆，文档、笔记和待办权限保持原值。相同调用按 turnId 与调用 id 幂等，重试会保留人工归属和首次保存的 `objectRefs`。
+`runtimeMemoryEnabled` 独立控制记忆读写，子代理继承父代理开关；`memory_save` 与 `memory_revise` 只受记忆库写权限与 `runtimeMemoryEnabled` 约束，不受文档写权限与执行模式影响。`memory_search` 返回紧凑 L0 索引（混合 FTS5、中文 trigram、图谱扩展与访问加权衰减），`memory_get` 按 id 批量读取 L2 详情与原话摘录，`memory_timeline` 查看取代链与时间序列，`memory_trace` 回溯来源会话消息片段。
 
-`initialize_memory_modules` 一次提交当前项目的记忆侧导航模块树；`objectRefs` 只表示模块归类，不表示实现关系。`list_memory_modules` 只读返回当前项目模块路径、导航说明和归类对象。
+`memory_pages` 管理项目活文档（`list`/`read`/`refresh`，`refresh` 需记忆库写权限）。`memory_modules` 管理当前项目模块树（`list`/`initialize`，`initialize` 需记忆库写权限），`objectRefs` 只表示导航归类。
 
 内置 [codebase-memory](../apps/notemark_desktop/assets/skills/codebase-memory/SKILL.md) 随应用分发，在技能清单中可查看原文，始终启用且不可移除。同名用户技能无法覆盖内置项。技能只说明现有查询的使用方式，项目范围与工具权限仍由宿主决定。
 
 宿主负责确定技能根、过滤禁用项并按名称去重。当前目录和仓库内上级目录的 `.agents/skills` 就近优先。Pi 负责解析授权文件与模板，模型按简要目录选择技能。启用 `skill` 时，当前用户正文和已送达的追加指令可用 `$技能名` 点名，正文在本轮请求内复用。长技能按 `next_offset` 续读。隐式选择策略、目录预算与 MCP 依赖见 [提示词位置索引](../prompt-audit.md)。
 
-工具：`initialize_memory_modules`, `list_memory_modules`, `read_memory_graph`, `skill`, `remember_memory`, `search_memory_graph`, `write_memory_graph`
+工具：`memory_search`, `memory_get`, `memory_timeline`, `memory_trace`, `memory_save`, `memory_revise`, `memory_pages`, `memory_modules`, `skill`
 
 ### 附件与文件
 

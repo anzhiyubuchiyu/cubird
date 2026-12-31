@@ -10,8 +10,8 @@ void main() {
         reinitializing: false,
       );
       expect(prompt, contains('为项目「鹈鹕测试」初始化模块节点'));
-      expect(prompt, contains('read_memory_graph'));
-      expect(prompt, contains('initialize_memory_modules'));
+      expect(prompt, contains('memory_search / memory_get'));
+      expect(prompt, contains('memory_modules(action: "initialize"'));
       expect(prompt, contains('父级不必单独列出'));
       expect(prompt, contains('未分类'));
       expect(prompt, contains('objectRefs 一律留空数组'));
@@ -23,7 +23,7 @@ void main() {
         reason: '模型必须知道在项目根里读文件，不能跑去同级目录',
       );
       expect(prompt, contains('不要读同级其它目录里的项目内容'));
-      expect(prompt, isNot(contains('list_memory_modules')));
+      expect(prompt, isNot(contains('memory_modules(action: "list")')));
     });
 
     test('已接入索引时要求用索引对象作为证据，重新初始化说明会覆盖', () {
@@ -37,7 +37,7 @@ void main() {
       expect(prompt, contains('重新初始化'));
       expect(prompt, contains('覆盖现有模块清单'));
       expect(prompt, contains('记忆记录本身不受影响'));
-      expect(prompt, contains('list_memory_modules'), reason: '重新初始化要先看现有模块清单');
+      expect(prompt, contains('memory_modules(action: "list")'), reason: '重新初始化要先看现有模块清单');
       expect(prompt, contains('优先沿用仍然成立的路径与说明'));
       expect(prompt, contains('code:仓库相对路径'));
     });

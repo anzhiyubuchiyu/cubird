@@ -131,7 +131,6 @@ test('codemode 脚本在沙箱里批量调用宿主工具，只有脚本输出�
         tools: [toolOf('lookup')],
       },
       input: { text: '跑脚本', images: [] },
-      maxTurns: 4,
       codemode: { enabled: true },
     }, recorder);
 
@@ -169,7 +168,7 @@ test('直接终端回执只向模型提供屏幕增量，带控制序列的原�
       conversationId: 'terminal-direct', agentDir: workspace.dir,
       config: configFor(provider.baseUrl),
       request: { model: 'fixture', messages: [], tools: [toolOf('terminal_send')] },
-      input: { text: 'run', images: [] }, maxTurns: 4,
+      input: { text: 'run', images: [] },
     }, recorder);
     assert.equal(error, undefined);
     assert.equal(JSON.stringify(provider.requests[1].body).includes('raw-before-clear'), false);
@@ -204,7 +203,7 @@ test('终端批次逐条回传并落到外层结果元数据，不污染下一�
       conversationId: 'terminal-batch', agentDir: workspace.dir,
       config: configFor(provider.baseUrl),
       request: { model: 'fixture', messages: [], tools: [toolOf('terminal_send')] },
-      input: { text: 'run', images: [] }, maxTurns: 4, codemode: { enabled: true },
+      input: { text: 'run', images: [] }, codemode: { enabled: true },
     }, recorder);
     assert.equal(error, undefined);
     const calls = recorder.calls.filter(call => call.method === 'tool');
@@ -274,7 +273,6 @@ test('ask_user_question 回答里的图片作为工具结果图片进入下一�
         tools: [toolOf('ask_user_question')],
       },
       input: { text: '问用户', images: [] },
-      maxTurns: 3,
     }, recorder);
 
     assert.equal(error, undefined);

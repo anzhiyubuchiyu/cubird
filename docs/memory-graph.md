@@ -1,6 +1,6 @@
 # AI 记忆图谱
 
-记忆图谱把项目代码与用户记忆放在同一张图中。内置 Codebase Memory 索引提供目录、文件、符号和调用关系。记忆保存用户明确表达的偏好、约定、决定和确认事实。
+记忆图谱把项目代码认知与长期记忆放在同一张图中。内置 Codebase Memory 索引提供目录、文件、符号和调用关系；记忆系统以本地 SQLite 为唯一真相源，通过双轨 FTS5（`unicode61` + 中文 `trigram`）、图谱扩展与访问加权衰减提供混合检索，并预留向量检索接口（`MemoryVectorProvider` / `MemoryVectorStore`）用于 RRF 融合。
 
 ## 项目认知
 
@@ -8,56 +8,67 @@
 
 本机 Codebase Memory 保存的索引项目在设置的「应用数据」页列出，可刷新并删除。删除会移除引擎里的索引记录，关闭同目录已打开的会话连接，并清理项目根目录下的 `.codebase-memory` 目录；项目文件不变。
 
-`.codebase-memory` 是 Codebase Memory 的持久化产物，仅在建立索引时显式开启持久化才会生成，包含 `graph.db.zst`、`artifact.json` 与 `.gitattributes`。应用内置索引不开启持久化，索引数据库保存在本机缓存目录。
+## 记忆记录与存储
 
-`objectRefs` 用 `code:lib/persist/session_store.dart` 这样的仓库相对路径把记忆关联到项目文件，说明哪些文件与用户意图和约定相关。
+空间 AI 库（`spaceSchemaVersion = 10`）包含以下记忆表组：
 
-## 记忆记录
-
-记忆记录支持 `fact`、`preference` 和 `decision` 三种写入类型，并保留会话、项目、模块、自由实体和对象引用。
-
-| 字段 | 作用 |
+| 表名 | 作用 |
 | --- | --- |
-| `kind` | `fact`、`preference` 或 `decision` |
-| `text` | 用户确认的精简记忆正文 |
-| `module` | 记忆侧模块树中的导航路径 |
-| `entities` | 正文中自由提及的实体名称，用于提及与共现关系 |
-| `objectRefs` | 当前项目的文件引用列表，每条记忆最多 8 项 |
-| `projectId` | 记忆所属项目 |
-| `conversationId` | 绑定会话：发起这条记忆写入的会话 id |
+| `memories` | 原子记忆主表，存储 L0（`title`）/ L1（`summary`）/ L2（`body`、`raw_quote`）、双时态字段（`valid_from_ms`、`invalid_at_ms`、`supersedes_id`、`superseded_by_id`、`status`）、来源与权重（`origin`、`confidence`、`proof_count`、`pinned`、`access_count`、`last_accessed_ms`、`dedup_hash`） |
+| `memory_entities` / `memory_entity_links` | 归一化实体与记忆的关联 |
+| `memory_object_refs` | 记忆对 `code:<相对路径>`、`symbol:<限定名>`、`doc:<id>` 的显式引用及核验状态（`valid` / `stale` / `missing`） |
+| `memory_edges` | 显式有向关系（`supersedes`、`contradicts`、`supports`、`derived_from`、`mentions`、`co_occurs`、`about_object`、`relates_to`） |
+| `memory_pages` | 项目活文档（`overview`、`conventions`、`decisions`、`preferences`），人工编辑后置 `user_edited = 1` 保护不被自动覆盖 |
+| `memory_proposals` | 审校收件箱提案（`merge`、`delete`、`archive`、`resolve_conflict`、`promote_constraint`、`update_page`、`stale_ref`） |
+| `memory_vectors` | 预留向量存储槽位（默认使用 `NoopMemoryVectorProvider` / `NoopMemoryVectorStore`） |
+| `memory_distill_state` | 会话自动蒸馏水位与运行状态 |
+| `memory_fts` / `memory_fts_trigram` | 直存内容双轨 FTS5 索引表，随时可通过 `rebuildMemoryIndexes` 全量重建 |
 
-记忆绑定发起写入的会话：主对话与团队 lead 绑定各自会话 id，团队成员绑定自己的团队会话 id，子代理绑定 `<父会话 id>--sub--<子代理 id>`；历史记录没有会话绑定时为空。绑定的实际作用是删除：会话删除时连带删除主会话、它的全部子代理子会话与挂在该会话上的团队成员会话的记忆，同时清掉这些会话在 `turn_previews` 里的记忆行。删除为物理删除，读路径与检索都不会再看到。记忆的项目归属以绑定会话为准，子代理子会话按父会话归属回填。
+记忆支持 6 种记录类型：`fact`（事实）、`preference`（偏好）、`decision`（决定）、`lesson`（踩坑经验）、`constraint`（硬约束）与 `handoff`（任务交接）。
 
-`fact` 保存用户确认的事实，`decision` 记录用户作出的取舍。没有项目归属时可以保存记忆，文件引用需留空。
+### 安全、去重与双时态演化
+
+- **Memory Defense**：所有写入通道入库前剥离 `<private>...</private>` 区块并拦截私钥。显式写入对 API Key / Token / 连接串脱敏为 `[REDACTED:<type>]`；自动蒸馏命中敏感凭据时整条丢弃。
+- **去重与矛盾检测**：同 `dedup_hash` 精确去重递增 `proof_count`。同实体或引用锚点且内容相似的决策/约束/偏好自动标记 `conflicted`、建 `contradicts` 边并写入 `memory_proposals(kind='resolve_conflict')`。
+- **取代链与时间回查**：变更既有决策时使用 `supersede` 将旧记录标为 `invalid_at_ms`、`status='superseded'` 并建 `supersedes` 边，默认检索只返回活跃/冲突记忆，传入 `asOfMs` 可回查历史时点状态。
+- **会话绑定与级联删除**：主对话与团队 lead 绑定各自会话 id，团队成员绑定团队会话 id，子代理绑定 `<父会话 id>--sub--<子代理 id>`。删除会话时启用 `PRAGMA secure_delete = ON`，物理删除主会话、子代理子会话及挂在该会话上的团队成员会话的 `memories`、FTS 索引、`memory_distill_state`、`turn_previews(module='memory')` 与悬空 `memory_edges`。
 
 ## 记忆模块
 
-模块是记忆侧的导航树，不是第二份项目结构事实。模块由 `initialize_memory_modules` 一次性提交，按项目覆盖模块清单，记忆记录本身不被改写。模块字段包括完整路径、导航说明和 `objectRefs`；模块对象引用只产生“模块归类”关系，表示该模块帮助组织哪些项目认知对象。
+模块行存 `learning_objects(kind='collection')`，严格按 `projectId` 隔离。模块树由 `memory_modules(action: 'initialize')` 一次性提交并按项目覆盖，记忆记录本身不被改写；未初始化模块树时，图谱按 `code:` 顶级目录或记忆类型自动聚簇。
 
-模块初始化校验路径和说明，只保留当前项目内存在的文件引用。程序自动补齐父级路径，找不到对应路径的记忆进入项目的“未分类”模块。
+空模块在指定项目下可直接检索，模块管理弹窗按当前项目隔离加载、创建与计数。
 
-## 图谱关系
+## 自动蒸馏与整理
 
-图谱包含项目、模块、记忆、自由实体、目录、文件和代码符号。以下关系连接这些节点。
+- **自动蒸馏**：默认开启（`autoDistillEnabled = true`），借用宿主当前模型（或设置页指定的 `distillProfileId` 轻量档案），在 `compactConversation` 压缩前或空闲时段异步抽取新增消息中的长期记忆，产物标记 `origin = 'distilled'`、置信度封顶 `0.85`，通过 `memory_distill_state` 避免重复抽取。
+- **Sleep-time 整理**：核验 `code:` 文件引用是否存在或哈希变化（标 `stale` / `missing` 并提 `stale_ref` 提案），重建未手工锁定的标准项目活文档（已锁定仅提 `update_page` 提案），为超过 180 天未访问的非置顶记忆生成 `archive` 提案。
+- **Markdown 单向导出**：按项目导出 `MEMORY.md`、`pages/*.md` 与带 YAML frontmatter 的 `memories/<kind>/*.md` 到工作目录 `.cubird/memory/`。
 
-- `项目归属`：项目到模块或兜底模块。
-- `模块层级`：父模块到子模块。
-- `记忆归属`、`手动归属`：模块到记忆。
-- `模块归类` 连接模块与它组织的项目文件。
-- `对象引用` 连接记忆与显式关联的文件。
-- `提及`、`共现`：自由实体与记忆之间的关系。
-- `包含`、`定义`、`调用` 分别表示目录结构、文件内的符号定义和符号间的调用。
+## 混合检索与三层渐进注入
 
-只有显式保存的 `objectRefs` 会建立文件引用。`entities` 中的同名字符串仅作为自由实体。
+- **四路 RRF 融合**：`fts`（权重 `1.0`）、`trigram` 与短中文回退（`0.85`）、`graph` 1 跳扩展（`0.6`）、预留 `vector`（`1.1`）。
+- **重排权重**：结合访问加权半衰期衰减（`pinned` 与 `constraint` 免衰减）、来源系数（`user_explicit` 高于 `distilled`）及引用过期系数（`stale` × `0.7`）。
+- **三层注入**：
+  1. 会话启动稳态前缀：`pinned` 常驻约束 + 项目 `memory_pages` 摘要 + 全局偏好。
+  2. 回合 L0 紧凑索引：仅注入 Top-8 短行（含类型、日期、状态标记与引用路径），模型按需调用 `memory_get` 展开详情。
+  3. 工具轮文件感知：从工具调用参数提取 `code:` 路径，通过 `findByFileRef` 精确反查该文件及其直接父目录的约束/决定/经验。
 
 ## 工具边界
 
-`remember_memory` 写入用户记忆。宿主校验新增引用的格式、项目归属与实际文件路径，包括符号链接解析后的边界。索引尚未完成时也可保存记忆。相同调用重试保持首次写入的记录。`initialize_memory_modules` 和 `list_memory_modules` 管理当前项目的记忆导航树。读取与搜索工具支持按记忆正文、模块、自由实体和对象引用查找。
+| 工具 | 性质 | 职责 |
+| --- | --- | --- |
+| `memory_search` | 读取 | 混合检索，返回 L0 紧凑索引（支持 `kinds`/`scope`/`module`/`fileRef`/`asOfMs`/`includeSuperseded`） |
+| `memory_get` | 读取 | 按 `ids` 批量读取 L2 正文、原话摘录与引用核验状态，并递增访问强化 |
+| `memory_timeline` | 读取 | 查看指定记忆或时间窗口的演进序列与 `supersedes` 链 |
+| `memory_trace` | 读取 | 回溯来源会话与原始消息片段 |
+| `memory_save` | 写入 | 幂等保存（`turnId + callId`），执行脱敏、去重、冲突检测与 `supersede` |
+| `memory_revise` | 写入 | `correct` / `supersede` / `pin` / `unpin` / `propose_forget` |
+| `memory_pages` | 读/写 | `list` / `read` / `refresh` 项目活文档（`refresh` 需记忆库写权限） |
+| `memory_modules` | 读/写 | `list` / `initialize` 项目模块树（`initialize` 需记忆库写权限） |
 
-记忆上下文只提供历史证据。需要当前代码结构时，用 `codebase_*` 查询工具和源码核实。
+记忆上下文只提供历史证据。需要当前代码结构时，使用 `codebase_*` 查询工具和源码核实。
 
 ## 界面
 
-在记忆轴查看模块、记忆与实体，在项目认知轴按目录浏览或搜索文件和符号。通过文件引用可查看关联记忆。更多菜单支持刷新索引和查看 Git 变更，变更视图从前 100 条变更路径中列出已索引的文件。
-
-会话不画成图谱节点。记忆节点的详情里显示「来源会话 · 会话标题」：主会话与团队会话标题直接取当前会话清单，子代理子会话按父会话显示并打开父会话；会话已被删除时记忆仍保留绑定，但详情只显示「已删除会话」且不提供打开入口；没有会话绑定的历史记忆显示「未绑定会话」。
+记忆图谱页提供项目下拉、记忆/项目认知双来源轴与 2D / 3D / 思维导图三种记忆视图，右侧详情栏展示 L0/L1/L2 内容、来源与置信度、失效日期、引用告警与来源会话跳转。更多菜单提供「显示已失效历史」「项目活文档」「审校收件箱（含待处理数量）」「整理记忆」「重建检索索引」「导出 Markdown」「管理记忆模块」与模块初始化/重建会话入口。

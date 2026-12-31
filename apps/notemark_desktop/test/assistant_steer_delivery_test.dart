@@ -91,7 +91,6 @@ class _SteerGateway implements AssistantAgentGateway, AssistantSteeringGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -191,6 +190,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     final _SteerGateway gateway = _SteerGateway();
     service.gatewayFactory = (AiProviderConfig _) => gateway;
@@ -306,6 +306,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     final _SteerGateway gateway = _SteerGateway();
     service.gatewayFactory = (AiProviderConfig _) => gateway;
@@ -398,6 +399,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     final _SteerGateway gateway = _SteerGateway();
     service.gatewayFactory = (AiProviderConfig _) => gateway;

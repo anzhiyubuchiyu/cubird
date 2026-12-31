@@ -10,6 +10,7 @@
  */
 
 import { createCodemodeExtension, createMcpExtension, createToolSearchExtension } from '@earendil-works/pi-coding-agent';
+import { createCodemodeSection } from '../node_modules/@earendil-works/pi-coding-agent/dist/extensions/codemode/tool.js';
 
 // Pi 将所有命中项暴露给下一次请求。完整名称只需要首项，重复查询避免加载近似名称。
 function exactToolSearch(pi) {
@@ -92,6 +93,27 @@ export function extensionNeedsOf(options = {}) {
 /** 扩展注册的工具名；宿主据此把这些工具并入本轮启用集合。 */
 export const EXTENSION_TOOL_NAMES = Object.freeze(['codemode', 'tool_search']);
 
+function codemodeOptions(codemode = {}) {
+  return {
+    mode: codemode.mode === 'on' || codemode.mode === 'only' ? codemode.mode : undefined,
+    inlineBudget: Number.isFinite(Number(codemode.inlineBudget))
+      ? Math.max(0, Number(codemode.inlineBudget))
+      : undefined,
+    models: codemode.models !== false,
+  };
+}
+
+/** 工具授权在一轮内变化时，使用 Pi 的渲染器重新生成脚本可见的命名空间及工具声明。 */
+export function currentCodemodeSection(pi, tools, active, codemode) {
+  const options = codemodeOptions(codemode);
+  const settings = pi.getSettings().codemode;
+  return createCodemodeSection(
+    tools, pi.getPendingNamespaces(), new Set(active),
+    options.mode ?? settings?.mode ?? 'on',
+    options.inlineBudget ?? settings?.inlineBudget ?? 0,
+  );
+}
+
 /**
  * 扩展提供的工具在启用集合里的名字。
  *
@@ -138,19 +160,11 @@ export function extensionFactoriesOf(options = {}) {
     });
   }
   const needs = extensionNeedsOf(options);
-  const codemode = options.codemode && typeof options.codemode === 'object' ? options.codemode : {};
   if (needs.codemode) {
     factories.push({
       name: 'codemode',
       replaceable: true,
-      factory: createCodemodeExtension({
-        // `on`：脚本可调用全部工具；`only`：模型只能用脚本，不再直接声明工具。
-        mode: codemode.mode === 'on' || codemode.mode === 'only' ? codemode.mode : undefined,
-        inlineBudget: Number.isFinite(Number(codemode.inlineBudget))
-          ? Math.max(0, Number(codemode.inlineBudget))
-          : undefined,
-        models: codemode.models !== false,
-      }),
+      factory: createCodemodeExtension(codemodeOptions(options.codemode ?? {})),
     });
   }
   if (needs.toolSearch) {

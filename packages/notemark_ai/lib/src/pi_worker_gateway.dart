@@ -14,6 +14,7 @@ import 'gateway.dart';
 import 'models.dart';
 import 'permission.dart';
 import 'pi_cli_environment.dart';
+import 'pi_provider_store.dart';
 import 'pi_runtime_options.dart';
 import 'providers.dart';
 import 'skill_catalog.dart';
@@ -1160,7 +1161,6 @@ class PiWorkerGateway
           maxTokens: request.maxTokens,
         ),
         executor: _NoopExecutor(),
-        maxTurns: 1,
         maxRepeatedCalls: 1,
         session: AssistantPiSessionRef(
           conversationId: scratchId,
@@ -1201,7 +1201,6 @@ class PiWorkerGateway
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -1276,7 +1275,7 @@ class PiWorkerGateway
             'messages': request.messages.map(_messageJson).toList(),
           },
           'input': input == null ? null : _inputJson(input, session.agentId),
-          'maxTurns': maxTurns, 'maxRepeatedCalls': maxRepeatedCalls,
+          'maxRepeatedCalls': maxRepeatedCalls,
           // worker 侧据此为内置工具（bash/powershell）与宿主回调加统一期限。
           'toolTimeoutMs': toolTimeout.inMilliseconds,
           'hostTimeoutMs': requestTimeout.inMilliseconds,
@@ -1702,6 +1701,59 @@ class PiWorkerGateway
       _runs.remove(run.id);
       run.finish();
     }
+  }
+
+  /// 读取 Pi 目录与 models.json 合并后的聊天模型，不发起模型请求。
+  Future<List<PiModelEntry>> chatModels(
+    String providerId, {
+    String? modelsPath,
+    String? modelId,
+  }) async {
+    await _start();
+    return _probeFrame<List<PiModelEntry>>(
+      'chatModels',
+      {
+        'providerId': providerId,
+        'modelsPath': ?modelsPath,
+        'modelId': ?modelId,
+      },
+      (payload) => [
+        for (final item in payload['models'] as List)
+          PiModelEntry.fromJson(item as Map<String, dynamic>),
+      ],
+    ).timeout(const Duration(seconds: 15));
+  }
+
+  /// 通过 Pi Worker 原生 `ModelRuntime` 解析凭据（含 `auth.json`、`models.json`、`$ENV`、`!command`、`headers`）
+  /// 并向兼容端点请求远程模型清单。
+  ///
+  /// [apiKey] 为 null 时直接使用 Pi 配置文件与环境变量解析；传入字符串（含 `''`）则视为表单未保存覆盖值。
+  Future<List<String>> remoteModels({
+    required String providerId,
+    String? api,
+    String? baseUrl,
+    String? apiKey,
+    String? modelsPath,
+    String? authPath,
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
+    await _start();
+    return _probeFrame<List<String>>(
+      'remoteModels',
+      {
+        'providerId': providerId,
+        'api': ?api,
+        'baseUrl': ?baseUrl,
+        'apiKey': ?apiKey,
+        'modelsPath': ?modelsPath,
+        'authPath': ?authPath,
+        'timeoutMs': timeout.inMilliseconds,
+      },
+      (payload) => [
+        for (final Object? item in (payload['models'] as List?) ?? const [])
+          if (item is String && item.trim().isNotEmpty) item.trim(),
+      ],
+    ).timeout(timeout + const Duration(seconds: 5));
   }
 
   /// 读取某会话可用的斜杠命令与技能；worker 未启动时按宿主给的路径现场读取。

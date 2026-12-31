@@ -20,7 +20,7 @@ typedef MemoryModuleEntry = ({
 /// 模块节点初始化的提示词与提交校验。
 ///
 /// 归纳由 Agent 会话完成：页面只负责打开会话并预填提示词，模型用
-/// `initialize_memory_modules` 提交模块树，这里负责硬性校验与父级补全。
+/// `memory_modules` (`action: 'initialize'`) 提交模块树，这里负责硬性校验与父级补全。
 /// 校验不通过时整份拒绝，不会写入半份模块树。
 abstract final class MemoryModuleInit {
   /// 允许的模块数量上限（模型提交的模块）。
@@ -61,7 +61,7 @@ abstract final class MemoryModuleInit {
         '不要读同级其它目录里的项目内容。',
       )
       ..writeln(
-        '- 本项目记忆：用 read_memory_graph / search_memory_graph 读取（项目参数由会话自带，不需要手填；'
+        '- 本项目记忆：用 memory_search / memory_get 读取（项目参数由会话自带，不需要手填；'
         '查未归类记忆时 module 传「$unclassifiedModuleName」）。',
       )
       ..writeln(
@@ -71,7 +71,7 @@ abstract final class MemoryModuleInit {
       )
       ..writeln(
         reinitializing
-            ? '- 本项目已有模块清单：先用 list_memory_modules 读取现有模块，'
+            ? '- 本项目已有模块清单：先用 memory_modules(action: "list") 读取现有模块，'
                   '重新归纳时优先沿用仍然成立的路径与说明，不要无故改名或丢掉有效分区。'
             : '- 本项目还没有模块清单：不需要先读取模块。',
       )
@@ -94,7 +94,7 @@ abstract final class MemoryModuleInit {
             : '本项目还没有模块清单：提交后写入模块清单，记忆记录本身不受影响。',
       )
       ..writeln(
-        '完成后调用 initialize_memory_modules 一次性提交完整模块树；工具返回校验错误时按错误信息修正后重新提交。'
+        '完成后调用 memory_modules(action: "initialize", modules: [...]) 一次性提交完整模块树；工具返回校验错误时按错误信息修正后重新提交。'
         '不要写记忆正文，也不要改动现有记忆的模块归属。最后用一句话报告模块数量和覆盖范围。',
       );
     return buffer.toString();

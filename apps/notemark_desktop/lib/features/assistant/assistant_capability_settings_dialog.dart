@@ -501,7 +501,9 @@ class _AssistantCapabilitySettingsViewState
         children: <Widget>[
           AnimatedOpacity(
             duration: fade,
-            opacity: reason == null ? 1 : 0.45,
+            // 行的明暗只反映用户的勾选偏好；因权限暂不可用的工具仍保留在列表里，
+            // 由状态文字说明原因，避免默认只读时写工具看起来「被隐藏」。
+            opacity: enabled ? 1 : 0.45,
             child: const NotemarkIconTile(
               icon: LucideIcon('wrench'),
               size: 28,

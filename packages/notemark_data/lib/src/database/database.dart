@@ -61,7 +61,7 @@ class NotemarkDatabase {
     schemaVersion: settingsSchemaVersion,
   );
 
-  static const int spaceSchemaVersion = 9;
+  static const int spaceSchemaVersion = 10;
 
   /// 已存在库的增量结构升级：版本 7 → 8 重建待办活动触发器。
   ///
@@ -78,7 +78,7 @@ class NotemarkDatabase {
     }
   }
 
-  /// 空间服务表升级：版本 < 9 为已有消息回填全文与子串检索索引。
+  /// 空间服务表升级：版本 < 9 回填消息索引；版本 < 10 清理旧记忆表并重建记忆索引。
   static void _upgradeSpaceServices(Database database, int fromVersion) {
     if (fromVersion < 9) {
       final bool hasMessages = database
@@ -90,6 +90,26 @@ class NotemarkDatabase {
         database.execute("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')");
         database.execute(
           "INSERT INTO messages_fts_trigram(messages_fts_trigram) VALUES('rebuild')",
+        );
+      }
+    }
+    if (fromVersion < 10) {
+      database.execute('DROP TABLE IF EXISTS learning_records');
+      final bool hasMemories = database
+          .select(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='memories'",
+          )
+          .isNotEmpty;
+      if (hasMemories) {
+        database.execute('DELETE FROM memory_fts');
+        database.execute('DELETE FROM memory_fts_trigram');
+        database.execute(
+          'INSERT INTO memory_fts(rowid, title, summary, body, module_path, entities_text, refs_text) '
+          'SELECT id, title, summary, body, module_path, entities_text, refs_text FROM memory_fts_src',
+        );
+        database.execute(
+          'INSERT INTO memory_fts_trigram(rowid, title, summary, body, module_path, entities_text, refs_text) '
+          'SELECT id, title, summary, body, module_path, entities_text, refs_text FROM memory_fts_src',
         );
       }
     }

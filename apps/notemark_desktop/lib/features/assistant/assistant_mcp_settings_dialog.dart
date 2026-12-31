@@ -4,27 +4,29 @@ import 'package:material_ui/material_ui.dart';
 import 'package:notemark_ai/notemark_ai.dart';
 import 'package:notemark_design_system/notemark_design_system.dart';
 
+import '../settings/ai_display_helpers.dart';
 import 'assistant_mcp_server_editor_dialog.dart';
 import 'assistant_service.dart';
 
 /// MCP 服务的可嵌入设置体。
 ///
-/// 页面保持单层服务列表：每个服务只占据一行，连接、编辑与删除收在统一操作
-/// 入口；内置引擎自动绑定项目。
-///
-/// [header] 是列表上方的同滚动区内容（AI 设置页放 codemode / tool_search 开关），
-/// 随服务清单一起滚动，不额外占用固定高度。
+/// 采用简洁的单行发丝线列表，减少重复徽标与图标容器；
+/// [footer] 用于承载置于服务清单下方的调用方式开关（如 `codemode` / `tool_search`）。
 class AssistantMcpSettingsView extends StatefulWidget {
   const AssistantMcpSettingsView({
     super.key,
     required this.service,
     this.header,
+    this.footer,
   });
 
   final AssistantService service;
 
-  /// 与 MCP 列表同一滚动区的前置内容；null 时列表从标题开始。
+  /// 列表上方的可选前置内容。
   final Widget? header;
+
+  /// 列表下方的可选后置内容。
+  final Widget? footer;
 
   @override
   State<AssistantMcpSettingsView> createState() =>
@@ -296,16 +298,21 @@ class AssistantMcpSettingsViewState extends State<AssistantMcpSettingsView> {
         children: <Widget>[
           if (widget.header != null) ...<Widget>[
             widget.header!,
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpacing.xl),
           ],
           NotemarkSectionHeader(
             title: 'MCP 服务',
             subtitle: _loading
                 ? '正在读取配置'
-                : '已配置 ${_servers.length} 个，向模型开放 $_enabledCount 个。更改自动保存，下一轮对话生效。',
-            trailing: FilledButton.tonalIcon(
+                : '已配置 ${_servers.length} 个，开放 $_enabledCount 个；改动在下一轮生效。',
+            trailing: FilledButton.icon(
               key: const ValueKey<String>('mcp-add-server'),
               onPressed: _loading ? null : _add,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 34),
+                visualDensity: VisualDensity.standard,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               icon: const LucideIcon('plus', size: 15),
               label: const Text('添加 MCP'),
             ),
@@ -364,10 +371,9 @@ class AssistantMcpSettingsViewState extends State<AssistantMcpSettingsView> {
                               bottom: AppSpacing.sm,
                             ),
                             child: Text(
-                              '标有 Pi 全局的服务来自 '
-                              '${widget.service.piGlobalAgentDirectory} 下的 mcp.json，'
-                              '在这里只能查看与连接，修改请直接编辑那个文件。',
+                              '标有 Pi 全局的服务来自 mcp.json，仅支持查看与连接测试。',
                               style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: AppTextSize.footnote,
                                 color: scheme.onSurfaceVariant,
                               ),
                             ),
@@ -392,6 +398,10 @@ class AssistantMcpSettingsViewState extends State<AssistantMcpSettingsView> {
                     ),
             ),
           ),
+          if (widget.footer != null) ...<Widget>[
+            const SizedBox(height: AppSpacing.xl),
+            widget.footer!,
+          ],
         ],
       ),
     );
@@ -403,19 +413,17 @@ class AssistantMcpSettingsViewState extends State<AssistantMcpSettingsView> {
       key: const ValueKey<String>('mcp-codebase-reserved'),
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.lg,
-        vertical: AppSpacing.md + 2,
+        vertical: AppSpacing.md,
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        spacing: AppSpacing.md,
         children: <Widget>[
-          const NotemarkIconTile(
-            icon: LucideIcon('workflow'),
-            size: 28,
-          ),
-          const SizedBox(width: AppSpacing.md),
+          LucideIcon('workflow', size: 16, color: scheme.onSurfaceVariant),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 2,
               children: <Widget>[
                 Text(
                   '项目认知 · Codebase Memory',
@@ -424,22 +432,24 @@ class AssistantMcpSettingsViewState extends State<AssistantMcpSettingsView> {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(height: 2),
                 Text(
                   '在本机自动建立代码索引，供项目会话和图谱查询。',
                   style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: AppTextSize.footnote,
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: AppSpacing.md),
-          NotemarkPill(
-            label: '内置',
-            tone: scheme.primary,
-            toned: true,
-            icon: const LucideIcon('scan-search'),
+          Text(
+            '内置',
+            style: TextStyle(
+              fontFamily: NotemarkTheme.monoFont,
+              fontFamilyFallback: NotemarkTheme.monoFallback,
+              fontSize: AppTextSize.footnote,
+              color: scheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),
@@ -454,156 +464,187 @@ class AssistantMcpSettingsViewState extends State<AssistantMcpSettingsView> {
     final List<AssistantMcpTool>? tools = _tools[server.id];
     final bool busy = _busy[server.id] ?? false;
     final bool connected = _connected.contains(server.id);
+    final bool isPiGlobal = server.origin == AssistantMcpServerOrigin.piGlobal;
     final String transport = server.transport == AssistantMcpTransportKind.stdio
         ? 'STDIO'
         : 'HTTP';
+    final String metaText = isPiGlobal
+        ? '$transport · ${server.origin.label}'
+        : transport;
+    final Color statusColor = connected
+        ? (theme.brightness == Brightness.dark
+              ? AppPalette.darkSuccess
+              : AppPalette.lightSuccess)
+        : server.enabledForModel
+        ? scheme.primary
+        : scheme.onSurfaceVariant.withValues(alpha: 0.45);
+    final Widget info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 2,
+      children: <Widget>[
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            Text(
+              server.name,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            NotemarkStatusDot(color: statusColor, size: 6),
+            Text(
+              metaText,
+              style: TextStyle(
+                fontFamily: NotemarkTheme.monoFont,
+                fontFamilyFallback: NotemarkTheme.monoFallback,
+                fontSize: AppTextSize.footnote,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        Text(
+          _statusText(server, connected, tools),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodySmall?.copyWith(
+            fontSize: AppTextSize.footnote,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        if (busy) ...<Widget>[
+          const SizedBox(height: AppSpacing.xs),
+          const LinearProgressIndicator(minHeight: 2),
+        ],
+      ],
+    );
+    final Widget controls = Wrap(
+      spacing: AppSpacing.xs,
+      runSpacing: AppSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: <Widget>[
+        if (server.editable)
+          Tooltip(
+            message: '工具调用方式',
+            child: _exposurePicker(theme, scheme, server),
+          )
+        else
+          Tooltip(
+            message: '来自 Pi mcp.json，请在 Pi 中修改',
+            child: Text(
+              server.exposure.label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: AppTextSize.footnote,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        IconButton(
+          key: ValueKey<String>('mcp-connect-${server.id}'),
+          tooltip: connected ? '刷新工具' : '连接并读取工具',
+          onPressed: busy ? null : () => _test(server),
+          visualDensity: VisualDensity.compact,
+          icon: LucideIcon(
+            connected ? 'refresh-cw' : 'plug',
+            size: 15,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        if (server.editable) ...<Widget>[
+          PopupMenuButton<_McpServerAction>(
+            key: ValueKey<String>('mcp-more-${server.id}'),
+            tooltip: '更多操作',
+            onSelected: (_McpServerAction action) =>
+                _runAction(server, action),
+            itemBuilder: (BuildContext context) =>
+                <PopupMenuEntry<_McpServerAction>>[
+                  PopupMenuItem<_McpServerAction>(
+                    key: ValueKey<String>('mcp-edit-${server.id}'),
+                    value: _McpServerAction.edit,
+                    child: const _ActionLabel(
+                      icon: 'pencil',
+                      label: '编辑连接',
+                    ),
+                  ),
+                  PopupMenuItem<_McpServerAction>(
+                    key: ValueKey<String>('mcp-disconnect-${server.id}'),
+                    value: _McpServerAction.disconnect,
+                    enabled: connected,
+                    child: const _ActionLabel(
+                      icon: 'unplug',
+                      label: '断开设置页连接',
+                    ),
+                  ),
+                  PopupMenuItem<_McpServerAction>(
+                    key: ValueKey<String>('mcp-delete-${server.id}'),
+                    value: _McpServerAction.delete,
+                    child: const _ActionLabel(
+                      icon: 'trash-2',
+                      label: '删除服务',
+                      danger: true,
+                    ),
+                  ),
+                ],
+            icon: LucideIcon(
+              'ellipsis',
+              size: 16,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          AiCompactSwitch(
+            key: ValueKey<String>('mcp-enable-${server.id}'),
+            value: server.fullAccess,
+            onChanged: busy
+                ? null
+                : (bool value) => unawaited(_toggleServer(server, value)),
+          ),
+        ],
+      ],
+    );
     return Padding(
       key: ValueKey<String>('mcp-server-${server.id}'),
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.lg,
         vertical: AppSpacing.md,
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          NotemarkIconTile(
-            icon: LucideIcon(
-              server.transport == AssistantMcpTransportKind.stdio
-                  ? 'terminal'
-                  : 'globe',
-            ),
-            size: 28,
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final Widget icon = LucideIcon(
+            server.transport == AssistantMcpTransportKind.stdio
+                ? 'terminal'
+                : 'globe',
+            size: 16,
+            color: scheme.onSurfaceVariant,
+          );
+          if (constraints.maxWidth < 520) {
+            return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: AppSpacing.md,
               children: <Widget>[
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: <Widget>[
-                    Text(
-                      server.name,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: scheme.onSurface,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    NotemarkPill(label: transport),
-                    if (server.origin == AssistantMcpServerOrigin.piGlobal)
-                      NotemarkPill(label: server.origin.label),
-                    NotemarkStatusDot(
-                      color: connected
-                          ? (theme.brightness == Brightness.dark
-                                ? AppPalette.darkSuccess
-                                : AppPalette.lightSuccess)
-                          : server.enabledForModel
-                          ? scheme.primary
-                          : scheme.onSurfaceVariant,
-                      size: 7,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  _statusText(server, connected, tools),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
+                Padding(padding: const EdgeInsets.only(top: 3), child: icon),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: AppSpacing.sm,
+                    children: <Widget>[info, controls],
                   ),
                 ),
-                if (busy) ...<Widget>[
-                  const SizedBox(height: AppSpacing.sm),
-                  const LinearProgressIndicator(minHeight: 2),
-                ],
-                const SizedBox(height: AppSpacing.sm),
-                Wrap(
-                  spacing: AppSpacing.xs,
-                  runSpacing: AppSpacing.xs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: <Widget>[
-                    if (server.editable)
-                      Tooltip(
-                        message: '工具调用方式',
-                        child: _exposurePicker(theme, scheme, server),
-                      )
-                    else
-                      NotemarkPill(label: server.exposure.label),
-                    IconButton(
-                      key: ValueKey<String>('mcp-connect-${server.id}'),
-                      tooltip: connected ? '刷新工具' : '连接并读取工具',
-                      onPressed: busy ? null : () => _test(server),
-                      visualDensity: VisualDensity.compact,
-                      icon: LucideIcon(
-                        connected ? 'refresh-cw' : 'plug',
-                        size: 16,
-                      ),
-                    ),
-                    if (server.editable)
-                      PopupMenuButton<_McpServerAction>(
-                        key: ValueKey<String>('mcp-more-${server.id}'),
-                        tooltip: '更多操作',
-                        onSelected: (_McpServerAction action) =>
-                            _runAction(server, action),
-                        itemBuilder: (BuildContext context) =>
-                            <PopupMenuEntry<_McpServerAction>>[
-                              PopupMenuItem<_McpServerAction>(
-                                key: ValueKey<String>('mcp-edit-${server.id}'),
-                                value: _McpServerAction.edit,
-                                child: const _ActionLabel(
-                                  icon: 'pencil',
-                                  label: '编辑连接',
-                                ),
-                              ),
-                              PopupMenuItem<_McpServerAction>(
-                                key: ValueKey<String>(
-                                  'mcp-disconnect-${server.id}',
-                                ),
-                                value: _McpServerAction.disconnect,
-                                enabled: connected,
-                                child: const _ActionLabel(
-                                  icon: 'unplug',
-                                  label: '断开设置页连接',
-                                ),
-                              ),
-                              PopupMenuItem<_McpServerAction>(
-                                key: ValueKey<String>(
-                                  'mcp-delete-${server.id}',
-                                ),
-                                value: _McpServerAction.delete,
-                                child: const _ActionLabel(
-                                  icon: 'trash-2',
-                                  label: '删除服务',
-                                  danger: true,
-                                ),
-                              ),
-                            ],
-                        icon: const LucideIcon('ellipsis', size: 17),
-                      )
-                    else
-                      Text(
-                        '在 Pi 的 mcp.json 中修改',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                  ],
-                ),
               ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          // Pi 全局条目的启用由来源文件的 enabled 字段决定，不在应用内改。
-          if (server.editable)
-            Switch.adaptive(
-              key: ValueKey<String>('mcp-enable-${server.id}'),
-              value: server.fullAccess,
-              onChanged: busy
-                  ? null
-                  : (bool value) => unawaited(_toggleServer(server, value)),
-            ),
-        ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            spacing: AppSpacing.md,
+            children: <Widget>[
+              icon,
+              Expanded(child: info),
+              controls,
+            ],
+          );
+        },
       ),
     );
   }

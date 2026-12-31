@@ -56,12 +56,23 @@ void main() {
     return (root: root, paths: NotemarkV2PathsImpl(root.path));
   }
 
+  String createPiAgentDir() {
+    final Directory directory = Directory.systemTemp.createTempSync(
+      'notemark_conv_model_pi_',
+    );
+    addTearDown(() {
+      if (directory.existsSync()) directory.deleteSync(recursive: true);
+    });
+    return directory.path;
+  }
+
   test('保存会话的其他偏好不把会话档位写回全局', () async {
     final space = createSpace();
     final service = AssistantService(
       paths: space.paths,
       secureStorage: _MemorySecureStorage(),
       preferences: _MemoryPreferences(),
+      piGlobalAgentDir: createPiAgentDir(),
     );
     addTearDown(service.dispose);
     await service.saveConfig(_config().copyWith(reasoningEffort: 'low'));
@@ -75,10 +86,13 @@ void main() {
     await service.saveConfigForConversation(
       's1',
       'c1',
-      current.copyWith(maxTurns: 12),
+      current.copyWith(sendWhileRunning: AssistantSendWhileRunning.steer),
     );
     expect((await service.loadConfig()).reasoningEffort, 'low');
-    expect((await service.loadConfig()).maxTurns, 12);
+    expect(
+      (await service.loadConfig()).sendWhileRunning,
+      AssistantSendWhileRunning.steer,
+    );
     expect(
       (await service.configForConversation('s1', 'c1')).reasoningEffort,
       'high',
@@ -112,6 +126,7 @@ void main() {
       paths: space.paths,
       secureStorage: _MemorySecureStorage(),
       preferences: _MemoryPreferences(),
+      piGlobalAgentDir: createPiAgentDir(),
     );
     addTearDown(service.dispose);
 
@@ -163,6 +178,7 @@ void main() {
       paths: space.paths,
       secureStorage: _MemorySecureStorage(),
       preferences: _MemoryPreferences(),
+      piGlobalAgentDir: createPiAgentDir(),
     );
     addTearDown(service.dispose);
 
@@ -198,6 +214,7 @@ void main() {
       paths: space.paths,
       secureStorage: _MemorySecureStorage(),
       preferences: _MemoryPreferences(),
+      piGlobalAgentDir: createPiAgentDir(),
     );
     addTearDown(service.dispose);
 
@@ -237,14 +254,15 @@ void main() {
       paths: space.paths,
       secureStorage: secure,
       preferences: _MemoryPreferences(),
+      piGlobalAgentDir: createPiAgentDir(),
     );
     addTearDown(service.dispose);
 
-    // 全局当前使用是 A；B 是另一个会话要绑定的档案，两者各有独立密钥。
+    // 全局当前使用是 A；B 是另一个会话要绑定的供应商，Pi auth.json 按 providerId 独立存放密钥。
     final AiProviderProfile profileA = await service.createProviderProfile(
       name: 'A',
       config: _config(model: 'model-a').copyWith(
-        providerId: 'custom',
+        providerId: 'provider-a',
         protocol: AiProtocol.responses,
         baseUrl: 'https://a.test/v1',
         apiKey: 'key-a',
@@ -254,7 +272,7 @@ void main() {
     final AiProviderProfile profileB = await service.createProviderProfile(
       name: 'B',
       config: _config(model: 'model-b').copyWith(
-        providerId: 'custom',
+        providerId: 'provider-b',
         protocol: AiProtocol.responses,
         baseUrl: 'https://b.test/v1',
         apiKey: 'key-b',
@@ -281,11 +299,13 @@ void main() {
       reason: '聊天必须用绑定档案 B 的密钥；误用全局当前使用 A 的 key 会 401',
     );
 
-    // 本轮配置没有密钥时，才回退到当前使用档案的密钥兜底。
+    // 本轮配置自带 providerId 但无密钥时，按该 providerId 读取 auth.json 中的密钥。
     expect(
-      await service.resolveRunApiKey(_config(model: 'model-x')),
+      await service.resolveRunApiKey(
+        _config(model: 'model-x').copyWith(providerId: 'provider-a'),
+      ),
       'key-a',
-      reason: '无自带密钥时回退全局当前使用档案的密钥',
+      reason: '无自带密钥时按 providerId 读取 auth.json 密钥',
     );
 
     // 密钥首尾空白被清理，与模型列表请求的 trim 行为一致。

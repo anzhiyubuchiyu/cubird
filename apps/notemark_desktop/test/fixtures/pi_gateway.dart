@@ -63,7 +63,6 @@ Future<void> main(List<String> args) async {
           requestConfig: current,
           input: AssistantMessage(role: AssistantRole.user, content: text),
           executor: recorder,
-          maxTurns: 4,
           maxRepeatedCalls: 2,
         )
         .toList();

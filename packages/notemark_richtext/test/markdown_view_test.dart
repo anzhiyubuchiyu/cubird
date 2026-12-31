@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notemark_design_system/notemark_design_system.dart';
 import 'package:notemark_richtext/notemark_richtext.dart';
+import 'package:notemark_richtext/src/widgets/formula_view.dart';
 import 'package:notemark_richtext/src/widgets/table_layout.dart';
 
 import 'windows_selection.dart';
@@ -452,7 +453,7 @@ void main() {
     expect(openedFile, 'src/main.dart');
   });
 
-  testWidgets('代码块与表格在选区覆盖时给出整块高亮', (WidgetTester tester) async {
+  testWidgets('代码块保持行内选区，表格在选区覆盖时给出整块高亮', (WidgetTester tester) async {
     await tester.pumpWidget(
       wrap(
         const NotemarkMarkdownView(
@@ -463,10 +464,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 代码块用选区监听判断整块；表格改用整体选区容器（拖到任意行列都整表选中）。
-    expect(find.byType(SelectionListener), findsOneWidget);
-
-    // 拖选从首段跨到末段，代码块与表格都应从「未选中」变为「选中」。
     BoxDecoration codeDecoration() {
       final Container container = tester.widget<Container>(
         _blockSurfaceOf(find.textContaining('void main()')),
@@ -475,9 +472,7 @@ void main() {
     }
 
     final BoxDecoration before = codeDecoration();
-    expect(before.border, isNotNull);
-    final Border border = before.border! as Border;
-    expect(border.top.color.a, 0, reason: '未选中时容器块不描边');
+    expect((before.border! as Border).top.color.a, 0, reason: '代码块默认只有透明描边');
 
     final Offset start =
         tester.getTopLeft(find.textContaining('上文')) + const Offset(2, 6);
@@ -497,11 +492,30 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
 
-    final Border selectedBorder = codeDecoration().border! as Border;
-    expect(selectedBorder.top.color.a, greaterThan(0), reason: '选区覆盖代码块时应有描边');
+    final BuildContext context = tester.element(find.textContaining('void main()'));
+    final BoxDecoration after = codeDecoration();
+    expect(
+      after.color!.toARGB32(),
+      Theme.of(context).colorScheme.surfaceContainerHighest.toARGB32(),
+      reason: '代码块保持原有灰底，选区只按字形绘制',
+    );
+    expect(
+      (after.border! as Border).top.color.a,
+      0,
+      reason: '代码块不再画整块描边',
+    );
+
+    final Container table = tester.widget<Container>(
+      _blockSurfaceOf(find.text('甲')),
+    );
+    expect(
+      (table.decoration! as BoxDecoration).color!.toARGB32(),
+      AppSelectionStyle.blockSurfaceFill(context).toARGB32(),
+      reason: '表格整块落入选区时铺选中底色',
+    );
   });
 
-  testWidgets('容器块选区底色与正文一致，正反拖选结果相同', (WidgetTester tester) async {
+  testWidgets('表格整块选区底色与正文一致，正反拖选结果相同', (WidgetTester tester) async {
     const String markdown =
         '上文段落\n\n```\nvoid main() {}\n```\n\n| 甲 | 乙 |\n|---|---|\n| 1 | 2 |\n\n下文段落';
 
@@ -539,16 +553,27 @@ void main() {
       final int expected = AppSelectionStyle.blockSurfaceFill(
         context,
       ).toARGB32();
-      for (final Finder surface in <Finder>[
-        _blockSurfaceOf(find.textContaining('void main()')),
+      final Container table = tester.widget<Container>(
         _blockSurfaceOf(find.text('甲')),
-      ]) {
-        final Container container = tester.widget<Container>(surface);
-        final BoxDecoration decoration = container.decoration! as BoxDecoration;
-        expect(decoration.color!.toARGB32(), expected, reason: '容器块与正文选区同色');
-      }
+      );
+      final BoxDecoration tableDecoration =
+          table.decoration! as BoxDecoration;
+      expect(
+        tableDecoration.color!.toARGB32(),
+        expected,
+        reason: '表格与正文选区同色',
+      );
+      final Container code = tester.widget<Container>(
+        _blockSurfaceOf(find.textContaining('void main()')),
+      );
+      final BoxDecoration codeDecoration = code.decoration! as BoxDecoration;
+      expect(
+        codeDecoration.color!.toARGB32(),
+        Theme.of(context).colorScheme.surfaceContainerHighest.toARGB32(),
+        reason: '代码块保持原有灰底，不参与整块铺色',
+      );
       // 正文选区由选区容器的统一高亮层绘制：原生字形选区压成透明，
-      // 屏幕上只有一层颜色，容器块与正文因此完全同色。
+      // 屏幕上只有一层颜色，表格与正文因此同色。
       final DefaultSelectionStyle style = tester.widget<DefaultSelectionStyle>(
         find
             .ancestor(
@@ -2275,7 +2300,7 @@ void main() {
     );
   });
 
-  testWidgets('代码块内部分字符选中时容器保持原有灰底，字符选区可见', (WidgetTester tester) async {
+  testWidgets('代码块选中时容器保持原有灰底，字符选区可见', (WidgetTester tester) async {
     await tester.pumpWidget(_preview('上文\n\n```\nvoid main() {}\n```\n\n下文'));
     await tester.pumpAndSettle();
 
@@ -2315,12 +2340,12 @@ void main() {
     expect(
       codeDecoration().color!.toARGB32(),
       grey.toARGB32(),
-      reason: '只有部分字符在选区里时容器保持原有灰底，不能整块铺色',
+      reason: '代码块保持原有灰底，不能整块铺色',
     );
     expect(
       (codeDecoration().border! as Border).top.color.a,
       0,
-      reason: '部分字符选中不画整块描边',
+      reason: '代码块选区不画整块描边',
     );
 
     final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
@@ -2342,7 +2367,7 @@ void main() {
     );
   });
 
-  testWidgets('从正文拖过代码块时整块铺色并描边', (WidgetTester tester) async {
+  testWidgets('从正文拖过代码块时保持行内选区，复制包含整块代码', (WidgetTester tester) async {
     final String? Function() clipboard = _mockClipboard();
     await tester.pumpWidget(
       _preview('上文段落\n\n```\nvoid main() {}\n```\n\n下文段落'),
@@ -2364,13 +2389,13 @@ void main() {
     final BoxDecoration decoration = container.decoration! as BoxDecoration;
     expect(
       decoration.color!.toARGB32(),
-      AppSelectionStyle.blockSurfaceFill(codeContext).toARGB32(),
-      reason: '整块落在选区里时容器铺整块选区底色',
+      Theme.of(codeContext).colorScheme.surfaceContainerHighest.toARGB32(),
+      reason: '代码块保持原有灰底，选区按字形绘制',
     );
     expect(
       (decoration.border! as Border).top.color.a,
-      greaterThan(0),
-      reason: '整块选中仍画描边',
+      0,
+      reason: '代码块不再画整块描边',
     );
     expect(
       clipboard(),
@@ -2379,61 +2404,45 @@ void main() {
     );
   });
 
-  testWidgets('公式块与代码块同一套选区反馈：部分字符不铺整块底色', (WidgetTester tester) async {
-    const String formula = 'x + y = z';
-    final String? Function() clipboard = _mockClipboard();
-    await tester.pumpWidget(_preview('上文\n\n\$\$\n$formula\n\$\$\n\n下文'));
+  testWidgets('LaTeX 行间公式渲染为数学公式，不再露出源码', (WidgetTester tester) async {
+    const String tex = r'\hat A_i=\frac{R_i-\mu}{\sigma+\delta}';
+    await tester.pumpWidget(
+      _preview('上文\n\n\\[\n$tex\n\\]\n\n下文'),
+    );
     await tester.pumpAndSettle();
 
-    final Finder block = find.text(formula);
-    final Rect rect = tester.getRect(block);
-    await _dragSelect(
-      tester,
-      from: Offset(rect.left + 2, rect.center.dy),
-      to: Offset(rect.left + 34, rect.center.dy),
+    final List<FormulaView> formulas = tester
+        .widgetList<FormulaView>(find.byType(FormulaView))
+        .toList();
+    expect(formulas, hasLength(1));
+    expect(formulas.single.source, tex);
+    expect(formulas.single.display, isTrue);
+    expect(
+      find.textContaining(r'\hat A_i'),
+      findsNothing,
+      reason: 'LaTeX 源码不应再作为普通正文露出',
     );
-    await _copySelection(tester);
+  });
 
-    final BuildContext blockContext = tester.element(block);
-    final BoxDecoration partial =
-        tester.widget<Container>(_blockSurfaceOf(block)).decoration!
-            as BoxDecoration;
-    expect(
-      partial.color!.toARGB32(),
-      Theme.of(blockContext).colorScheme.surfaceContainerHighest.toARGB32(),
-      reason: '公式块部分字符选中时同样保持灰底',
+  testWidgets('LaTeX 行内公式渲染为数学公式，下划线不被强调解析吃掉', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _preview(r'采样比落在 \(1-\varepsilon\) 与 \(1+\varepsilon\) 之间，其中 \(A_i\) 是优势。'),
     );
-    expect(
-      clipboard(),
-      isNotNull,
-      reason: '公式块内的字符选区同样可复制',
-    );
-    expect(
-      formula.startsWith(clipboard()!),
-      isTrue,
-      reason: '公式块内起拖按字符复制：${clipboard()}',
-    );
+    await tester.pumpAndSettle();
 
-    final Rect top = tester.getRect(find.textContaining('上文'));
-    final Rect bottom = tester.getRect(find.textContaining('下文'));
-    await _dragSelect(
-      tester,
-      from: Offset(top.left + 2, top.center.dy),
-      to: Offset(bottom.left + 4, bottom.center.dy),
-    );
-    final BoxDecoration whole =
-        tester.widget<Container>(_blockSurfaceOf(block)).decoration!
-            as BoxDecoration;
-    expect(
-      whole.color!.toARGB32(),
-      AppSelectionStyle.blockSurfaceFill(blockContext).toARGB32(),
-      reason: '整块被覆盖时公式块与代码块一样铺整块底色',
-    );
-    expect(
-      (whole.border! as Border).top.color.a,
-      greaterThan(0),
-      reason: '整块被覆盖时公式块同样画描边',
-    );
+    final List<FormulaView> formulas = tester
+        .widgetList<FormulaView>(find.byType(FormulaView))
+        .toList();
+    expect(formulas.map((f) => f.source), [
+      r'1-\varepsilon',
+      r'1+\varepsilon',
+      r'A_i',
+    ]);
+    expect(formulas.every((f) => !f.display), isTrue);
+    expect(find.textContaining(r'\varepsilon'), findsNothing);
+    expect(find.textContaining(r'A_i'), findsNothing);
   });
 }
 

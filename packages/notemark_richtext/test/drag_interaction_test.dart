@@ -635,6 +635,8 @@ void main() {
       ]),
     );
     addTearDown(controller.dispose);
+    String? copiedHtml;
+    String? copiedText;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -644,7 +646,10 @@ void main() {
               child: NotemarkRichTextEditor(
                 controller: controller,
                 showToolbar: false,
-                onWriteRichClipboard: (String html, String text) async {},
+                onWriteRichClipboard: (String html, String text) async {
+                  copiedHtml = html;
+                  copiedText = text;
+                },
               ),
             ),
           ),
@@ -669,6 +674,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 150));
     });
     await tester.pump();
+    expect(copiedHtml, contains('data:image/png;base64,'));
+    expect(copiedText, file.path);
     expect(tester.takeException(), isNull);
   });
 

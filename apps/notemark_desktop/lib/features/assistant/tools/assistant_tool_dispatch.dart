@@ -973,59 +973,7 @@ extension _AssistantToolDispatch on DesktopToolExecutor {
       case 'team.update_goal':
       case 'team.mode':
         return _collaborate(call, database);
-      case 'remember_memory':
-        return await _rememberMemory(args, call.id, aiDatabase);
-      case 'read_memory_graph':
-        final SqliteAssistantMemoryStore memoryStore =
-            SqliteAssistantMemoryStore(aiDatabase);
-        final String? id = _nullable(args['id'] as String?);
-        final ({String? module, bool unclassified}) moduleFilter =
-            _memoryModuleFilter(args['module']);
-        final List<AssistantMemoryRecord> records;
-        if (id != null) {
-          final AssistantMemoryRecord? record = await memoryStore.read(id);
-          records =
-              record != null &&
-                  (projectId == null || record.projectId == projectId)
-              ? <AssistantMemoryRecord>[record]
-              : <AssistantMemoryRecord>[];
-        } else {
-          final int limit = ((args['limit'] as num?)?.toInt() ?? 20).clamp(
-            1,
-            100,
-          );
-          records = await memoryStore.search(
-            query: '',
-            // 只查未归类记忆时先多取一些，过滤后仍能满足 limit。
-            limit: moduleFilter.unclassified ? 100 : limit,
-            offset: moduleFilter.unclassified
-                ? 0
-                : ((args['offset'] as num?)?.toInt() ?? 0).clamp(0, 0x7fffffff),
-            order: 'recent',
-            projectId: projectId,
-            conversationId: args['conversationId'] as String?,
-            module: moduleFilter.module,
-          );
-        }
-        final List<AssistantMemoryRecord> kept = moduleFilter.unclassified
-            ? <AssistantMemoryRecord>[
-                    for (final AssistantMemoryRecord record in records)
-                      if (record.module.isEmpty) record,
-                  ]
-                  .take(((args['limit'] as num?)?.toInt() ?? 20).clamp(1, 100))
-                  .toList()
-            : records;
-        for (final AssistantMemoryRecord record in kept) {
-          if (turnId != null &&
-              record.turnId == turnId &&
-              record.conversationId == memoryConversation) {
-            _confirmedTurnMemoryIds.add(record.id);
-          }
-        }
-        return jsonEncode(<Map<String, dynamic>>[
-          for (final AssistantMemoryRecord record in kept) record.toJson(),
-        ]);
-      case 'search_memory_graph':
+      case 'memory_search':
         if (args['query'] is! String) {
           return toolFailure('invalid_arguments', '检索失败：query 必填且必须是字符串。');
         }
@@ -1034,16 +982,13 @@ extension _AssistantToolDispatch on DesktopToolExecutor {
         final Set<AssistantMemoryKind> kinds = <AssistantMemoryKind>{};
         for (final Object? kind
             in (args['kinds'] as List<dynamic>?) ?? <dynamic>[]) {
-          if (kind is! String ||
-              !<String>{
-                'module',
-                'fact',
-                'preference',
-                'decision',
-              }.contains(kind)) {
+          final AssistantMemoryKind? parsed = kind is String
+              ? AssistantMemoryKind.tryFromWire(kind)
+              : null;
+          if (parsed == null || parsed == AssistantMemoryKind.module) {
             return toolFailure('invalid_arguments', '检索失败：kinds 包含未知类型。');
           }
-          kinds.add(AssistantMemoryKind.fromWire(kind));
+          kinds.add(parsed);
         }
         final String order = (args['order'] as String?) ?? 'score';
         if (order != 'score' && order != 'recent') {
@@ -1054,160 +999,241 @@ extension _AssistantToolDispatch on DesktopToolExecutor {
         }
         final ({String? module, bool unclassified}) searchFilter =
             _memoryModuleFilter(args['module']);
+        final String rawScope = (args['scope'] as String?) ?? 'project';
         final List<AssistantMemorySearchMatch> results = await searchStore
             .searchMatches(
               query: args['query'] as String,
               kinds: kinds.isEmpty ? null : kinds,
+              projectId: rawScope == 'global' || rawScope == 'all'
+                  ? null
+                  : projectId,
+              scope: rawScope,
+              module: searchFilter.unclassified ? '' : searchFilter.module,
+              fileRef: _nullable(args['fileRef'] as String?),
+              asOfMs: (args['asOfMs'] as num?)?.toInt(),
+              includeSuperseded: args['includeSuperseded'] == true,
               order: order,
-              projectId: projectId,
-              conversationId: args['conversationId'] as String?,
-              module: searchFilter.module,
-              offset: searchFilter.unclassified
-                  ? 0
-                  : ((args['offset'] as num?)?.toInt() ?? 0).clamp(
-                      0,
-                      0x7fffffff,
-                    ),
-              // 只查未归类记忆时先多取一些，过滤后仍能满足 limit。
-              limit: searchFilter.unclassified
-                  ? 100
-                  : ((args['limit'] as num?)?.toInt() ?? 20).clamp(1, 100),
+              offset: ((args['offset'] as num?)?.toInt() ?? 0).clamp(
+                0,
+                0x7fffffff,
+              ),
+              limit: ((args['limit'] as num?)?.toInt() ?? 10).clamp(1, 30),
             );
-        final List<AssistantMemorySearchMatch> keptMatches =
-            searchFilter.unclassified
-            ? <AssistantMemorySearchMatch>[
-                    for (final AssistantMemorySearchMatch match in results)
-                      if (match.record.module.isEmpty) match,
-                  ]
-                  .take(((args['limit'] as num?)?.toInt() ?? 20).clamp(1, 100))
-                  .toList()
-            : results;
         return jsonEncode(<Map<String, dynamic>>[
-          for (final AssistantMemorySearchMatch match in keptMatches)
-            match.toJson(),
+          for (final AssistantMemorySearchMatch match in results)
+            match.toIndexJson(),
         ]);
-      case 'write_memory_graph':
-        final String id = ((args['id'] as String?) ?? '').trim();
-        final String module = ((args['module'] as String?) ?? '')
-            .trim()
-            .replaceAll('\\', '/')
-            .replaceAll(RegExp(r'/+$'), '');
-        if (id.isEmpty || module.isEmpty) {
-          return toolFailure('invalid_arguments', '归属失败：id 和模块完整路径不能为空。');
+      case 'memory_get':
+        final Object? rawIds = args['ids'];
+        if (rawIds is! List || rawIds.isEmpty) {
+          return toolFailure('invalid_arguments', '读取失败：ids 必填且必须是非空数组。');
         }
-        final SqliteAssistantMemoryStore writeStore =
+        final List<String> ids = <String>[
+          for (final Object? item in rawIds)
+            if (item is String && item.trim().isNotEmpty) item.trim(),
+        ].take(20).toList();
+        final SqliteAssistantMemoryStore getStore = SqliteAssistantMemoryStore(
+          aiDatabase,
+        );
+        final List<AssistantMemoryRecord> found = await getStore.readMany(
+          ids,
+          recordAccessHit: true,
+          nowMs: _clock().millisecondsSinceEpoch,
+        );
+        for (final AssistantMemoryRecord record in found) {
+          if (turnId != null &&
+              record.turnId == turnId &&
+              record.conversationId == memoryConversation) {
+            _confirmedTurnMemoryIds.add(record.id);
+          }
+        }
+        return jsonEncode(<Map<String, dynamic>>[
+          for (final AssistantMemoryRecord record in found) record.toJson(),
+        ]);
+      case 'memory_timeline':
+        final SqliteAssistantMemoryStore timelineStore =
             SqliteAssistantMemoryStore(aiDatabase);
-        final AssistantMemoryRecord? record = await writeStore.read(id);
-        if (record == null ||
-            turnId == null ||
-            record.turnId != turnId ||
-            record.conversationId != memoryConversation ||
-            !_confirmedTurnMemoryIds.contains(id)) {
-          return toolFailure('invalid_arguments', '归属失败：id 必须是已读取确认的本轮记忆节点。');
+        final List<AssistantMemoryRecord> items = await timelineStore.timeline(
+          id: _nullable(args['id'] as String?),
+          projectId: projectId,
+          afterMs: (args['afterMs'] as num?)?.toInt(),
+          beforeMs: (args['beforeMs'] as num?)?.toInt(),
+          window: ((args['window'] as num?)?.toInt() ?? 5).clamp(1, 20),
+        );
+        return jsonEncode(<Map<String, dynamic>>[
+          for (final AssistantMemoryRecord record in items)
+            record.toIndexJson(),
+        ]);
+      case 'memory_trace':
+        final String traceId = ((args['id'] as String?) ?? '').trim();
+        if (traceId.isEmpty) {
+          return toolFailure('invalid_arguments', '溯源失败：id 不能为空。');
         }
-        if (record.module == module) {
-          return jsonEncode(<String, dynamic>{
-            ...record.toJson(),
-            'unchanged': true,
-          });
+        final AssistantMemoryRecord? target = await SqliteAssistantMemoryStore(
+          aiDatabase,
+        ).read(traceId);
+        if (target == null) {
+          return toolFailure('not_found', '未找到指定记忆。');
         }
-        final bool userRequestedChange = RegExp(
-          r'(更改|修改|重新|调整|移到|移动|改为|更换|放到).*(记忆|模块|归属)|(记忆|模块|归属).*(更改|修改|重新|调整|移到|移动|改为|更换|放到)|(change|move|reassign).*(memory|module)|(memory|module).*(change|move|reassign)',
-          caseSensitive: false,
-        ).hasMatch(currentUserRequest);
-        if (record.manualAssignment &&
-            record.module.isNotEmpty &&
-            !userRequestedChange) {
-          return jsonEncode(<String, dynamic>{
-            ...record.toJson(),
-            'unchanged': true,
-            'reason': '保留用户手动归属',
-          });
+        final List<Map<String, dynamic>> excerpt = <Map<String, dynamic>>[];
+        if (target.conversationId.isNotEmpty) {
+          final int start = target.sourceMsgStart ?? 0;
+          final int end = target.sourceMsgEnd ?? (start + 5);
+          final ResultSet rows = aiDatabase.select(
+            'SELECT position, payload FROM messages '
+            'WHERE conversation_id=? AND position >= ? AND position <= ? '
+            'ORDER BY position ASC LIMIT 12',
+            <Object?>[target.conversationId, start, end],
+          );
+          for (final Row row in rows) {
+            final Object? decoded = jsonDecode(row['payload'] as String);
+            if (decoded is! Map<String, dynamic>) continue;
+            final String role = (decoded['role'] as String?) ?? '';
+            if (role != 'user' && role != 'assistant') continue;
+            excerpt.add(<String, dynamic>{
+              'position': row['position'],
+              'role': role,
+              'content': truncateMemoryRunes(
+                (decoded['content'] as String?) ?? '',
+                400,
+              ),
+            });
+          }
         }
-        final AssistantMemoryRecord updated = record.copyWith(module: module);
-        await writeStore.write(updated);
-        onMemoryChanged?.call();
-        return jsonEncode(updated.toJson());
-      case 'initialize_memory_modules':
-        final String moduleProject = (projectId ?? '').trim();
-        if (moduleProject.isEmpty) {
+        return jsonEncode(<String, dynamic>{
+          'id': target.id,
+          'conversationId': target.conversationId,
+          'origin': target.origin.wireName,
+          'rawQuote': target.rawQuote,
+          'messages': excerpt,
+        });
+      case 'memory_save':
+        return await _saveMemory(args, call.id, aiDatabase);
+      case 'memory_revise':
+        return await _reviseMemory(args, aiDatabase);
+      case 'memory_pages':
+        final String pageAction = (args['action'] as String?) ?? 'list';
+        final String pageProject = (projectId ?? '').trim();
+        if (pageProject.isEmpty) {
+          return _memoryError('当前会话没有项目归属，无法读取项目活文档。');
+        }
+        final SqliteAssistantMemoryPageStore pageStore =
+            SqliteAssistantMemoryPageStore(aiDatabase);
+        if (pageAction == 'read') {
+          final String slug = ((args['slug'] as String?) ?? '').trim();
+          final AssistantMemoryPage? page = await pageStore.read(
+            pageProject,
+            slug,
+          );
+          return page == null
+              ? toolFailure('not_found', '未找到活文档：$slug。')
+              : jsonEncode(page.toJson());
+        }
+        if (pageAction == 'refresh') {
+          if (!dataPermissions.canWrite(AssistantDataDomain.memory)) {
+            return DesktopToolExecutor._unauthorized;
+          }
+          final String slug = ((args['slug'] as String?) ?? '').trim();
+          final AssistantMemoryPage? refreshed = await MemoryConsolidator(
+            clock: _clock,
+          ).refreshPage(
+            aiDatabase: aiDatabase,
+            projectId: pageProject,
+            slug: slug,
+          );
+          onMemoryChanged?.call();
+          return refreshed == null
+              ? toolFailure('invalid_arguments', '未知活文档 slug：$slug。')
+              : jsonEncode(refreshed.toJson());
+        }
+        final List<AssistantMemoryPage> pages = await pageStore.listForProject(
+          pageProject,
+        );
+        return jsonEncode(<Map<String, dynamic>>[
+          for (final AssistantMemoryPage page in pages)
+            <String, dynamic>{
+              'slug': page.slug,
+              'title': page.title,
+              'summary': page.summary,
+              'userEdited': page.userEdited,
+              'version': page.version,
+              'updatedMs': page.updatedMs,
+            },
+        ]);
+      case 'memory_modules':
+        final String modAction = (args['action'] as String?) ?? 'list';
+        final String modProject = (projectId ?? '').trim();
+        if (modProject.isEmpty) {
           return jsonEncode(<String, dynamic>{
             'ok': false,
-            'error': '当前会话没有项目归属，无法初始化模块节点。',
+            'error': '当前会话没有项目归属，无法访问模块清单。',
             'code': 'missing_project',
             'retriable': false,
-          });
-        }
-        final List<MemoryModuleEntry> modules;
-        try {
-          final parsed = MemoryModuleInit.parse(
-            args['modules'],
-            objectLimit: null,
-          );
-          final valid = await _validRefs(
-            aiDatabase,
-            moduleProject,
-            parsed.expand((m) => m.objectRefs),
-          );
-          modules = [
-            for (final m in parsed)
-              (
-                name: m.name,
-                summary: m.summary,
-                objectRefs: m.objectRefs
-                    .where(valid.contains)
-                    .take(MemoryModuleInit.maxObjectsPerModule)
-                    .toList(),
-              ),
-          ];
-        } on MemoryModuleInitException catch (error) {
-          // 校验失败整份拒绝：返回可重试的结构化错误，让模型按提示修正后重交。
-          return jsonEncode(<String, dynamic>{
-            'ok': false,
-            'error': error.message,
-            'retriable': true,
           });
         }
         final SqliteAssistantMemoryModuleStore moduleStore =
             SqliteAssistantMemoryModuleStore(aiDatabase);
-        final List<AssistantMemoryModule> previous = await moduleStore
-            .listForProject(moduleProject);
-        final List<AssistantMemoryModule> saved = await moduleStore
-            .replaceForProject(
-              projectId: moduleProject,
-              modules:
-                  <({String name, String summary, List<String> objectRefs})>[
-                    for (final MemoryModuleEntry entry in modules)
-                      (
-                        name: entry.name,
-                        summary: entry.summary,
-                        objectRefs: entry.objectRefs,
-                      ),
-                  ],
-              nowMs: _clock().millisecondsSinceEpoch,
+        if (modAction == 'initialize') {
+          if (!dataPermissions.canWrite(AssistantDataDomain.memory)) {
+            return DesktopToolExecutor._unauthorized;
+          }
+          final List<MemoryModuleEntry> modules;
+          try {
+            final parsed = MemoryModuleInit.parse(
+              args['modules'],
+              objectLimit: null,
             );
-        onMemoryChanged?.call();
-        return jsonEncode(<String, dynamic>{
-          'ok': true,
-          'previous': previous.length,
-          'saved': saved.length,
-          'modules': <String>[
-            for (final AssistantMemoryModule module in saved) module.name,
-          ],
-        });
-      case 'list_memory_modules':
-        final String listProject = (projectId ?? '').trim();
-        if (listProject.isEmpty) {
+            final valid = await _validRefs(
+              aiDatabase,
+              modProject,
+              parsed.expand((m) => m.objectRefs),
+            );
+            modules = [
+              for (final m in parsed)
+                (
+                  name: m.name,
+                  summary: m.summary,
+                  objectRefs: m.objectRefs
+                      .where(valid.contains)
+                      .take(MemoryModuleInit.maxObjectsPerModule)
+                      .toList(),
+                ),
+            ];
+          } on MemoryModuleInitException catch (error) {
+            return jsonEncode(<String, dynamic>{
+              'ok': false,
+              'error': error.message,
+              'retriable': true,
+            });
+          }
+          final List<AssistantMemoryModule> previous = await moduleStore
+              .listForProject(modProject);
+          final List<AssistantMemoryModule> saved = await moduleStore
+              .replaceForProject(
+                projectId: modProject,
+                modules:
+                    <({String name, String summary, List<String> objectRefs})>[
+                      for (final MemoryModuleEntry entry in modules)
+                        (
+                          name: entry.name,
+                          summary: entry.summary,
+                          objectRefs: entry.objectRefs,
+                        ),
+                    ],
+                nowMs: _clock().millisecondsSinceEpoch,
+              );
+          onMemoryChanged?.call();
           return jsonEncode(<String, dynamic>{
-            'ok': false,
-            'error': '当前会话没有项目归属，无法读取模块清单。',
-            'code': 'missing_project',
-            'retriable': false,
+            'ok': true,
+            'previous': previous.length,
+            'saved': saved.length,
+            'modules': <String>[
+              for (final AssistantMemoryModule module in saved) module.name,
+            ],
           });
         }
-        final List<AssistantMemoryModule> listed =
-            await SqliteAssistantMemoryModuleStore(aiDatabase)
-                .listForProject(listProject);
+        final List<AssistantMemoryModule> listed = await moduleStore
+            .listForProject(modProject);
         return jsonEncode(<String, dynamic>{
           'ok': true,
           'count': listed.length,
@@ -1515,9 +1541,9 @@ extension _AssistantToolDispatch on DesktopToolExecutor {
     return (module: '', note: '未指定模块，本条记忆已归入未分类。');
   }
 
-  /// 模型自主运行时记忆：身份与绑定会话由宿主执行器注入，id 由 turnId + call.id 决定，
-  /// 同 call 重试不会重复写入，也不会覆盖已有的人工归属或首次保存的 objectRefs。
-  Future<String> _rememberMemory(
+  /// 保存记忆：幂等 key（turnId + callId）、Memory Defense 脱敏、引用边界校验、
+  /// 精确/近似去重、矛盾检测与 supersede 双时态取代链。
+  Future<String> _saveMemory(
     Map<String, dynamic> args,
     String callId,
     NotemarkDatabase aiDatabase,
@@ -1527,53 +1553,74 @@ extension _AssistantToolDispatch on DesktopToolExecutor {
     if (turn.isEmpty || callId.trim().isEmpty) {
       return _memoryError('记忆保存失败：缺少当前轮次或调用标识。');
     }
-    // 先按稳定 id 读取已有记录：同一调用重试必须返回首次写入，不能因重试参数
-    // 改变而重新校验、覆盖或丢失首次保存的 objectRefs。
     final String callDigest = sha256
         .convert(utf8.encode(callId))
         .bytes
         .map((int byte) => byte.toRadixString(16).padLeft(2, '0'))
         .join()
         .substring(0, 16);
-    final String existingId = 'mem-runtime-$turn-$callDigest';
+    final String recordId = 'mem-runtime-$turn-$callDigest';
     final SqliteAssistantMemoryStore store = SqliteAssistantMemoryStore(
       aiDatabase,
     );
-    final AssistantMemoryRecord? existing = await store.read(existingId);
+    final AssistantMemoryRecord? existing = await store.read(recordId);
     if (existing != null) {
       onMemoryChanged?.call();
       return jsonEncode(<String, dynamic>{
         ...existing.toJson(),
         'moduleNote':
-            '同一次调用已保存过，本条记忆保持原有归属：'
+            '同一次调用已保存过，保持原有记录：'
             '${existing.module.isEmpty ? '未分类' : '「${existing.module}」'}。',
       });
     }
     final Object? rawKind = args['kind'];
-    if (rawKind is! String ||
-        !<String>{'fact', 'preference', 'decision'}.contains(rawKind)) {
-      return _memoryError('记忆保存失败：kind 仅支持 fact、preference、decision。');
+    final AssistantMemoryKind? kind = rawKind is String
+        ? AssistantMemoryKind.tryFromWire(rawKind)
+        : null;
+    if (kind == null || kind == AssistantMemoryKind.module) {
+      return _memoryError(
+        '记忆保存失败：kind 仅支持 fact、preference、decision、lesson、constraint、handoff。',
+      );
     }
-    final Object? rawText = args['text'];
-    if (rawText is! String) return _memoryError('记忆保存失败：text 必须是字符串。');
-    final String text = rawText.trim();
-    if (text.isEmpty) return _memoryError('记忆保存失败：text 不能为空。');
-    final String boundedText = text.runes.length > 500
-        ? '${String.fromCharCodes(text.runes.take(500))}…'
-        : text;
+    final Object? rawBody = args['body'];
+    if (rawBody is! String || rawBody.trim().isEmpty) {
+      return _memoryError('记忆保存失败：body 必填且不能为空。');
+    }
+    final MemoryDefenseResult bodyDefense = MemoryDefense.sanitize(
+      rawBody.trim(),
+      blockOnSensitive: false,
+    );
+    if (bodyDefense.blocked || bodyDefense.text.isEmpty) {
+      return _memoryError('记忆保存失败：检测到私钥或不可保存的敏感内容。');
+    }
+    final String body = truncateMemoryRunes(bodyDefense.text, 1200);
+    final String rawTitle = ((args['title'] as String?) ?? '').trim();
+    final String title = truncateMemoryRunes(
+      rawTitle.isEmpty
+          ? deriveMemoryTitle(body)
+          : MemoryDefense.sanitize(rawTitle, blockOnSensitive: false).text,
+      80,
+    );
+    final String rawSummary = ((args['summary'] as String?) ?? '').trim();
+    final String summary = truncateMemoryRunes(
+      rawSummary.isEmpty
+          ? deriveMemorySummary(body)
+          : MemoryDefense.sanitize(rawSummary, blockOnSensitive: false).text,
+      200,
+    );
+    final String rawQuote = ((args['rawQuote'] as String?) ?? '').trim();
+    final String safeQuote = rawQuote.isEmpty
+        ? ''
+        : truncateMemoryRunes(
+            MemoryDefense.sanitize(rawQuote, blockOnSensitive: false).text,
+            600,
+          );
+
+    final List<String> entities = <String>[];
     final Object? rawEntities = args['entities'];
     if (rawEntities != null && rawEntities is! List) {
       return _memoryError('记忆保存失败：entities 必须是字符串数组。');
     }
-    final Object? rawObjectRefs = args['objectRefs'];
-    if (rawObjectRefs != null && rawObjectRefs is! List) {
-      return _memoryError('记忆保存失败：objectRefs 必须是字符串数组。');
-    }
-    final Object? rawModule = args['module'];
-    if (rawModule != null && rawModule is! String) {
-      return _memoryError('记忆保存失败：module 必须是字符串。');
-    }
-    final List<String> entities = <String>[];
     for (final Object? entity
         in (rawEntities as List<dynamic>?) ?? const <dynamic>[]) {
       if (entity is! String) {
@@ -1581,13 +1628,14 @@ extension _AssistantToolDispatch on DesktopToolExecutor {
       }
       final String trimmed = entity.trim();
       if (trimmed.isEmpty) continue;
-      entities.add(
-        trimmed.runes.length > 64
-            ? String.fromCharCodes(trimmed.runes.take(64))
-            : trimmed,
-      );
+      entities.add(truncateMemoryRunes(trimmed, 64));
     }
+
     final List<String> objectRefs = <String>[];
+    final Object? rawObjectRefs = args['objectRefs'];
+    if (rawObjectRefs != null && rawObjectRefs is! List) {
+      return _memoryError('记忆保存失败：objectRefs 必须是字符串数组。');
+    }
     for (final Object? value
         in (rawObjectRefs as List<dynamic>?) ?? const <dynamic>[]) {
       if (value is! String) {
@@ -1595,8 +1643,8 @@ extension _AssistantToolDispatch on DesktopToolExecutor {
       }
       final String objectRef = value.trim();
       if (objectRef.isEmpty) continue;
-      if (!isProjectFileRef(objectRef)) {
-        return _memoryError('记忆保存失败，objectRefs 必须是 code:仓库相对路径。');
+      if (!isValidObjectRef(objectRef)) {
+        return _memoryError('记忆保存失败：objectRefs 仅支持 code:/symbol:/doc: 格式。');
       }
       if (objectRef.runes.length > 200) {
         return _memoryError('记忆保存失败：单个 objectRef 不能超过 200 个字符。');
@@ -1608,40 +1656,195 @@ extension _AssistantToolDispatch on DesktopToolExecutor {
       objectRefs.add(objectRef);
     }
 
-    final String memoryProject = (projectId ?? '').trim();
-    if (objectRefs.isNotEmpty) {
+    final String requestedScope = (args['scope'] as String?) ?? 'project';
+    final String memoryProject = requestedScope == 'global'
+        ? ''
+        : (projectId ?? '').trim();
+    final List<String> codeRefs = objectRefs
+        .where((String r) => r.startsWith('code:'))
+        .toList();
+    if (codeRefs.isNotEmpty) {
       if (memoryProject.isEmpty) return _memoryError('没有项目归属时不能保存文件引用。');
-      final valid = await _validRefs(aiDatabase, memoryProject, objectRefs);
-      if (valid.length != objectRefs.length) {
+      final valid = await _validRefs(aiDatabase, memoryProject, codeRefs);
+      if (valid.length != codeRefs.length) {
         return _memoryError('objectRefs 必须引用当前项目内存在的文件。');
       }
     }
     final ({String module, String note}) resolvedModule =
-        await _resolveMemoryModule(rawModule as String?, aiDatabase);
+        await _resolveMemoryModule(args['module'] as String?, aiDatabase);
     final int now = _clock().millisecondsSinceEpoch;
+    final String? supersedesId = _nullable(args['supersedesId'] as String?);
     final AssistantMemoryRecord record = AssistantMemoryRecord(
-      id: 'mem-runtime-$turn-$callDigest',
-      conversationId: memoryConversation,
-      kind: AssistantMemoryKind.fromWire(rawKind),
+      id: recordId,
+      scope: memoryProject.isEmpty
+          ? AssistantMemoryScope.global
+          : AssistantMemoryScope.project,
+      projectId: memoryProject,
       module: resolvedModule.module,
-      text: boundedText,
+      conversationId: memoryConversation,
+      turnId: turn,
+      kind: kind,
+      title: title,
+      summary: summary,
+      body: body,
+      rawQuote: safeQuote,
+      origin: AssistantMemoryOrigin.userExplicit,
+      confidence: 1.0,
+      pinned: args['pinned'] == true,
       createdMs: now,
+      updatedMs: now,
       entities: entities.toSet().take(8).toList(),
       objectRefs: List<String>.unmodifiable(objectRefs),
-      turnId: turn,
-      projectId: memoryProject,
     );
-    final AssistantMemoryRecord saved = await store.writeOnce(record);
+    final MemorySaveOutcome outcome = await store.saveWithResolution(
+      record,
+      supersedesId: supersedesId,
+      nowMs: now,
+    );
     onMemoryChanged?.call();
-    // 同一调用重试时沿用首次写入的记录，归属说明按实际落库结果给出。
-    final String moduleNote = saved.module == resolvedModule.module
-        ? resolvedModule.note
-        : '同一次调用已保存过，本条记忆保持原有归属：'
-              '${saved.module.isEmpty ? '未分类' : '「${saved.module}」'}。';
     return jsonEncode(<String, dynamic>{
-      ...saved.toJson(),
-      'moduleNote': moduleNote,
+      ...outcome.record.toJson(),
+      'moduleNote': resolvedModule.note,
+      if (outcome.deduplicated) 'deduplicated': true,
+      if (outcome.supersededId != null) 'supersededId': outcome.supersededId,
+      if (outcome.conflictIds.isNotEmpty) 'conflictIds': outcome.conflictIds,
+      if (outcome.proposalId != null) 'proposalId': outcome.proposalId,
+      if (bodyDefense.modified)
+        'redacted': <String>[
+          if (bodyDefense.privateStripped) 'private',
+          ...bodyDefense.redactedTypes,
+        ],
     });
+  }
+
+  /// 修订记忆、以新版本取代旧记忆、置顶或提交遗忘提案。
+  Future<String> _reviseMemory(
+    Map<String, dynamic> args,
+    NotemarkDatabase aiDatabase,
+  ) async {
+    if (!allowRuntimeMemory) return DesktopToolExecutor._unauthorized;
+    final String id = ((args['id'] as String?) ?? '').trim();
+    if (id.isEmpty) {
+      return toolFailure('invalid_arguments', '修订失败：id 不能为空。');
+    }
+    final String action = (args['action'] as String?) ?? 'correct';
+    final SqliteAssistantMemoryStore store = SqliteAssistantMemoryStore(
+      aiDatabase,
+    );
+    final AssistantMemoryRecord? existing = await store.read(id);
+    if (existing == null) {
+      return toolFailure('not_found', '未找到指定记忆：$id。');
+    }
+    final int now = _clock().millisecondsSinceEpoch;
+    switch (action) {
+      case 'pin':
+        final updated = await store.revise(id: id, pinned: true, nowMs: now);
+        onMemoryChanged?.call();
+        return jsonEncode(updated!.toJson());
+      case 'unpin':
+        final updated = await store.revise(id: id, pinned: false, nowMs: now);
+        onMemoryChanged?.call();
+        return jsonEncode(updated!.toJson());
+      case 'propose_forget':
+        final prop = await SqliteAssistantMemoryProposalStore(aiDatabase).create(
+          projectId: existing.projectId,
+          kind: AssistantMemoryProposalKind.delete,
+          targetIds: <String>[existing.id],
+          proposedPayload: <String, dynamic>{
+            'id': existing.id,
+            'reason': (args['reason'] as String?) ?? '',
+          },
+          evidence: ((args['reason'] as String?) ?? '').trim().isNotEmpty
+              ? (args['reason'] as String).trim()
+              : '模型提议遗忘记忆「${existing.title}」。',
+          nowMs: now,
+        );
+        onMemoryChanged?.call();
+        return jsonEncode(<String, dynamic>{
+          'ok': true,
+          'proposalId': prop.id,
+          'status': 'pending_user_confirmation',
+        });
+      case 'supersede':
+        final String rawBody = ((args['body'] as String?) ?? '').trim();
+        if (rawBody.isEmpty) {
+          return toolFailure('invalid_arguments', '取代失败：body 不能为空。');
+        }
+        final MemoryDefenseResult defense = MemoryDefense.sanitize(
+          rawBody,
+          blockOnSensitive: false,
+        );
+        if (defense.blocked || defense.text.isEmpty) {
+          return _memoryError('取代失败：检测到私钥或不可保存的敏感内容。');
+        }
+        final String nextBody = truncateMemoryRunes(defense.text, 1200);
+        final String nextTitle = truncateMemoryRunes(
+          ((args['title'] as String?) ?? '').trim().isEmpty
+              ? deriveMemoryTitle(nextBody)
+              : (args['title'] as String).trim(),
+          80,
+        );
+        final String nextSummary = truncateMemoryRunes(
+          ((args['summary'] as String?) ?? '').trim().isEmpty
+              ? deriveMemorySummary(nextBody)
+              : (args['summary'] as String).trim(),
+          200,
+        );
+        final String newId =
+            'mem-rev-$now-${computeMemoryDedupHash(existing.kind, nextBody).substring(0, 10)}';
+        final AssistantMemoryRecord replacement = AssistantMemoryRecord(
+          id: newId,
+          scope: existing.scope,
+          projectId: existing.projectId,
+          module: existing.module,
+          conversationId: memoryConversation,
+          turnId: turnId ?? '',
+          kind: existing.kind,
+          title: nextTitle,
+          summary: nextSummary,
+          body: nextBody,
+          origin: AssistantMemoryOrigin.userExplicit,
+          confidence: 1.0,
+          pinned: existing.pinned,
+          createdMs: now,
+          updatedMs: now,
+          entities: existing.entities,
+          objectRefs: existing.objectRefs,
+        );
+        final outcome = await store.saveWithResolution(
+          replacement,
+          supersedesId: existing.id,
+          nowMs: now,
+        );
+        onMemoryChanged?.call();
+        return jsonEncode(<String, dynamic>{
+          ...outcome.record.toJson(),
+          'supersededId': existing.id,
+        });
+      default:
+        final String? module = _nullable(args['module'] as String?);
+        final String? rawBody = _nullable(args['body'] as String?);
+        String? safeBody;
+        if (rawBody != null) {
+          final defense = MemoryDefense.sanitize(
+            rawBody,
+            blockOnSensitive: false,
+          );
+          if (defense.blocked) return _memoryError('修订失败：检测到不可保存的敏感内容。');
+          safeBody = truncateMemoryRunes(defense.text, 1200);
+        }
+        final updated = await store.revise(
+          id: id,
+          title: _nullable(args['title'] as String?),
+          summary: _nullable(args['summary'] as String?),
+          body: safeBody,
+          module: module,
+          manualModule: module != null ? true : null,
+          nowMs: now,
+        );
+        onMemoryChanged?.call();
+        return jsonEncode(updated!.toJson());
+    }
   }
 
   Future<Set<String>> _validRefs(

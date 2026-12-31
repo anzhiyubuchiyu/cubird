@@ -33,7 +33,6 @@ class AssistantTurnOutcome {
     this.toolResults = const <String, String>{},
     this.toolImages = const <String, List<AssistantImage>>{},
     this.runError,
-    this.stoppedAtTurnLimit = false,
     this.stopReason = '',
     this.stopKind = '',
   });
@@ -54,26 +53,20 @@ class AssistantTurnOutcome {
   /// 在存储快照接管前，沿用本轮已显示的工具图片。
   final Map<String, List<AssistantImage>> toolImages;
 
-  /// 运行失败信息；正常结束或轮次上限截断时为 null。
+  /// 运行失败信息；正常结束或提前收尾时为 null。
   final String? runError;
-
-  /// 本轮是否因达到运行轮次上限被截断。
-  ///
-  /// 截断不是失败：回复正文、思考与工具调用都照常保留，界面只把上限
-  /// 提示作为运行状态展示。
-  final bool stoppedAtTurnLimit;
 
   /// 提前收尾的原因（重复调用保护等）；空表示正常结束。
   ///
-  /// 与 [stoppedAtTurnLimit] 同属截断而不是失败：内容有效，界面只做提示。
+  /// 截断不是失败：内容有效，界面只做提示。
   final String stopReason;
 
-  /// 提前收尾的种类（`turn-limit` / `repeat-guard` / `max-tokens` / `no-answer`）；
+  /// 提前收尾的种类（`repeat-guard` / `max-tokens` / `no-answer`）；
   /// 界面据此选择提示文案，避免把「没有正文」说成「重复调用」。
   final String stopKind;
 
-  /// 本轮是否被提前收尾（轮次上限或其它保护）。
-  bool get stoppedEarly => stoppedAtTurnLimit || stopReason.isNotEmpty;
+  /// 本轮是否被提前收尾。
+  bool get stoppedEarly => stopReason.isNotEmpty;
 }
 
 /// 消费一轮回复的流式生成器。
@@ -263,7 +256,6 @@ class AssistantTurnRunner {
 
   Future<void> _consume() async {
     String? runError;
-    bool stoppedAtTurnLimit = false;
     String stopReason = '';
     String stopKind = '';
     try {
@@ -317,13 +309,7 @@ class AssistantTurnRunner {
         }
       }
     } on Object catch (error) {
-      // 轮次上限停止不是失败：本轮已产生的正文、思考与工具调用照常保留，
-      // 只记录截断标志，由页面以运行状态提示；真正的运行错误才进 runError。
-      if (isAssistantTurnLimitStop(error)) {
-        stoppedAtTurnLimit = true;
-      } else {
-        runError = '$error';
-      }
+      runError = '$error';
     } finally {
       _finished = true;
       _publishNow();
@@ -340,7 +326,6 @@ class AssistantTurnRunner {
             toolResults: toolResults,
             toolImages: Map.unmodifiable(_toolImages),
             runError: runError,
-            stoppedAtTurnLimit: stoppedAtTurnLimit,
             stopReason: stopReason,
             stopKind: stopKind,
           ),

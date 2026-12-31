@@ -48,7 +48,6 @@ class _HoldGateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -80,7 +79,6 @@ class _CompletingGateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -123,7 +121,6 @@ class _ThrowingGateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -237,6 +234,7 @@ void main() {
       final AssistantService service = AssistantService(
         paths: space.paths,
         secureStorage: space.storage,
+        piGlobalAgentDir: '${space.root.path}${Platform.pathSeparator}pi-agent',
       );
       addTearDown(service.dispose);
 
@@ -264,6 +262,7 @@ void main() {
       final AssistantService service = AssistantService(
         paths: space.paths,
         secureStorage: space.storage,
+        piGlobalAgentDir: '${space.root.path}${Platform.pathSeparator}pi-agent',
       );
       addTearDown(service.dispose);
       const String long = '这是一条非常长的第一条消息用来验证标题会被截断到二十四个字符';
@@ -283,6 +282,7 @@ void main() {
       final AssistantService service = AssistantService(
         paths: space.paths,
         secureStorage: space.storage,
+        piGlobalAgentDir: '${space.root.path}${Platform.pathSeparator}pi-agent',
       );
       addTearDown(service.dispose);
       final String? title = await service.autoTitleFromFirstMessage(
@@ -303,6 +303,7 @@ void main() {
       final AssistantService service = AssistantService(
         paths: space.paths,
         secureStorage: space.storage,
+        piGlobalAgentDir: '${space.root.path}${Platform.pathSeparator}pi-agent',
       );
       addTearDown(service.dispose);
       final String? title = await service.autoTitleFromFirstMessage(
@@ -403,6 +404,7 @@ void main() {
       final AssistantService service = AssistantService(
         paths: dependencies.paths,
         secureStorage: _MemorySecureStorage(),
+        piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
       );
       service.gatewayFactory = (AiProviderConfig _) => gateway;
       await tester.runAsync(() => service.saveConfig(_config));
@@ -498,6 +500,7 @@ void main() {
       final AssistantService service = AssistantService(
         paths: dependencies.paths,
         secureStorage: _MemorySecureStorage(),
+        piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
       );
       service.gatewayFactory = (AiProviderConfig _) => _ThrowingGateway();
       await tester.runAsync(() => service.saveConfig(_config));
@@ -554,6 +557,7 @@ void main() {
       final AssistantService service = AssistantService(
         paths: dependencies.paths,
         secureStorage: _MemorySecureStorage(),
+        piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
       );
       service.gatewayFactory = (AiProviderConfig _) => _CompletingGateway();
       await tester.runAsync(() => service.saveConfig(_config));
@@ -617,6 +621,7 @@ void main() {
       final AssistantService service = AssistantService(
         paths: dependencies.paths,
         secureStorage: _MemorySecureStorage(),
+        piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
       );
       service.gatewayFactory = (AiProviderConfig _) => _CompletingGateway();
       // 仍是占位标题的会话：标签页与左侧列表都会先显示「新会话」。

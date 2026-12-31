@@ -86,7 +86,6 @@ class _CountingGateway implements AssistantAgentGateway {
     ChatRequest request, {
     required AssistantToolExecutor executor,
     required int maxRepeatedCalls,
-    required int maxTurns,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
     Future<String?> Function(String reply)? finishCheck,
@@ -117,8 +116,7 @@ class _CountingGateway implements AssistantAgentGateway {
     }
     if (stopAtTurnLimit) {
       yield const AssistantRunEvent(
-        error: assistantTurnLimitStopMessage,
-        stopKind: 'turn-limit',
+        error: '模拟运行异常',
         done: true,
       );
       return;
@@ -321,7 +319,7 @@ void main() {
       expect(saved.status, AssistantGoalStatus.blocked);
       final messages = await service.messages('s1', 'c1');
       expect(
-        messages.where((m) => m.content.contains('目标：核对新目标')),
+        messages.where((m) => m.content.contains('Goal: 核对新目标')),
         hasLength(1),
       );
     });
@@ -613,7 +611,7 @@ void main() {
     expect(startIndex, 0);
     expect(supplementIndex, greaterThan(startIndex));
     expect(roundIndex, greaterThan(supplementIndex), reason: '续轮输入排在用户输入之后');
-    expect(userTexts[roundIndex], contains('轮次：1/2'));
+    expect(userTexts[roundIndex], contains('Round: 1/2'));
   });
 
   test('服务销毁时同步暂停所有目标的自动续轮', () async {

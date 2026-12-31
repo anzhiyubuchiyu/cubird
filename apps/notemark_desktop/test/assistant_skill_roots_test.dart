@@ -39,6 +39,7 @@ void main() {
       service: AssistantService(
         paths: NotemarkV2PathsImpl(root.path),
         secureStorage: _MemorySecureStorage(),
+        piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
       ),
       root: root,
     );

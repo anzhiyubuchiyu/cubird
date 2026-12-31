@@ -19,7 +19,9 @@ AssistantMemoryRecord _record(
   conversationId: conversation,
   kind: AssistantMemoryKind.preference,
   module: module,
-  text: text,
+  title: deriveMemoryTitle(text),
+  summary: deriveMemorySummary(text),
+  body: text,
   createdMs: 1,
   entities: entities,
   turnId: turn,
@@ -99,6 +101,12 @@ void main() {
     final AssistantMemoryGraphSnapshot graph =
         AssistantMemoryGraphSnapshot.fromRecords(
           modules: const <AssistantMemoryModule>[
+            AssistantMemoryModule(
+              id: 'editor-module',
+              name: '研发/编辑器',
+              updatedMs: 0,
+              projectId: 'p1',
+            ),
             // 模块行按项目归属；两个项目各自的空模块各自成节点。
             AssistantMemoryModule(
               id: 'empty-p1',
@@ -119,16 +127,6 @@ void main() {
               module: '/研发//编辑器/',
               entities: const <String>['编辑器', '研发'],
             ),
-            // 模块记录定义 p1 的模块树；记忆里的模块路径靠它落到对应模块。
-            const AssistantMemoryRecord(
-              id: 'editor-module',
-              conversationId: 'c1',
-              kind: AssistantMemoryKind.module,
-              module: '研发/编辑器',
-              text: '编辑器模块',
-              createdMs: 1,
-              projectId: 'p1',
-            ),
             _record(
               'b',
               conversation: 'c2',
@@ -146,10 +144,8 @@ void main() {
       containsAll(<String>[
         'project:p1',
         'project:p2',
-        'module:p1/未分类',
         'module:p1/研发',
         'module:p1/研发/编辑器',
-        'module:p2/未分类',
         // 两个项目各自的模块行都挂在各自项目根下。
         'module:p1/空模块',
         'module:p2/空模块',
@@ -185,7 +181,6 @@ void main() {
             (edge.from, edge.to, edge.relation),
       ),
       containsAll(<(String, String, String)>[
-        ('project:p1', 'module:p1/未分类', '项目归属'),
         ('project:p1', 'module:p1/研发', '项目归属'),
         ('module:p1/研发', 'module:p1/研发/编辑器', '模块层级'),
         ('module:p1/研发/编辑器', 'memory:a', '记忆归属'),
@@ -213,8 +208,8 @@ void main() {
     );
     expect(
       scoped.nodes.map((AssistantMemoryGraphNode node) => node.id),
-      containsAll(<String>['project:p1', 'module:p1/未分类']),
-      reason: '按项目筛选后仍保留该项目的项目根与未分类模块',
+      containsAll(<String>['project:p1', 'module:p1/研发/编辑器']),
+      reason: '按项目筛选后保留该项目的项目根与相关模块',
     );
     expect(scoped.projects, <String>{'p1', 'p2'});
     expect(
@@ -288,7 +283,7 @@ void main() {
   });
 
   test('图谱标题不会切断 Unicode 代理对', () {
-    final String text = '${List<String>.filled(49, '字').join()}😀尾';
+    final String text = '${List<String>.filled(48, '字').join()}😀尾尾';
     final AssistantMemoryGraphSnapshot graph =
         AssistantMemoryGraphSnapshot.fromRecords(
           modules: const <AssistantMemoryModule>[],
@@ -300,7 +295,7 @@ void main() {
             (AssistantMemoryGraphNode node) => node.id == 'memory:emoji',
           )
           .title,
-      '${List<String>.filled(49, '字').join()}😀…',
+      '${List<String>.filled(48, '字').join()}😀…',
     );
   });
 
@@ -339,14 +334,12 @@ void main() {
       baseUrl: 'http://local',
       model: 'm',
       contextBudget: 3,
-      maxTurns: 2048,
       runtimeMemoryEnabled: false,
-      disabledToolNames: <String>{'write_memory_graph'},
+      disabledToolNames: <String>{'memory_revise'},
       disabledSkillPaths: <String>{'a'},
     );
     expect(config.effectiveContextBudget, 3);
     expect(config.effectiveMaxTokens, 0);
-    expect(config.effectiveMaxTurns, 1024);
     final AiProviderConfig saved = AiProviderConfig.fromJson(
       config.copyWith(model: 'next').toJson(),
     );
@@ -362,24 +355,20 @@ void main() {
     );
   });
 
-  test('检索证据不展开完整正文，手动归属元数据可往返', () {
+  test('检索证据不展开完整正文，手动归属元数据保留', () {
     final AssistantMemoryRecord record = _record(
       'id',
-    ).copyWith(manualAssignment: true);
+    ).copyWith(manualModule: true);
     final Map<String, dynamic> evidence = AssistantMemorySearchMatch(
       record: record,
       score: 11,
-      matchedFields: <String>['text'],
+      matchedFields: <String>['body'],
       matchedTerms: <String>['快照'],
-      snippetField: 'text',
       snippet: '快照',
-    ).toJson();
-    expect(evidence.containsKey('text'), isFalse);
+    ).toIndexJson();
+    expect(evidence.containsKey('body'), isFalse);
     expect(evidence['snippet'], '快照');
-    expect(
-      AssistantMemoryRecord.fromJson(record.toJson()).manualAssignment,
-      isTrue,
-    );
+    expect(record.manualModule, isTrue);
     expect(record.copyWith(module: '新模块').turnId, 't1');
   });
 

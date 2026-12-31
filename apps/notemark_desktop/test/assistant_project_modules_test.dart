@@ -72,7 +72,9 @@ void main() {
           conversationId: 'c1',
           kind: AssistantMemoryKind.fact,
           module: module,
-          text: text,
+          title: deriveMemoryTitle(text),
+          summary: deriveMemorySummary(text),
+          body: text,
           createdMs: 1,
           projectId: projectId,
         ),
@@ -115,8 +117,11 @@ void main() {
     await executor.execute(
       AssistantToolCall(
         id: 'call-modules',
-        name: 'initialize_memory_modules',
-        argumentsJson: jsonEncode(<String, dynamic>{'modules': modules}),
+        name: 'memory_modules',
+        argumentsJson: jsonEncode(<String, dynamic>{
+          'action': 'initialize',
+          'modules': modules,
+        }),
       ),
     ),
   ) as Map<String, dynamic>;
@@ -142,8 +147,8 @@ void main() {
     const entities = ['session', 'code:lib/a.go'];
     final result = await callTool(
       executorFor('p1', allowRuntimeMemory: true),
-      'remember_memory',
-      {'kind': 'decision', 'text': '保留名为 session 的表', 'entities': entities},
+      'memory_save',
+      {'kind': 'decision', 'body': '保留名为 session 的表', 'entities': entities},
     ) as Map;
     expect(result['entities'], entities);
     expect(result['objectRefs'] ?? [], isEmpty);
@@ -170,7 +175,7 @@ void main() {
     ]);
   });
 
-  test('remember_memory 校验项目文件引用，普通事实无需等待索引', () async {
+  test('memory_save 校验项目文件引用，普通事实无需等待索引', () async {
     await bindProject();
     final String workspace = p.join(root.path, 'repo');
     final DesktopToolExecutor tools = executorFor(
@@ -181,10 +186,10 @@ void main() {
 
     final Object? accepted = await callTool(
       tools,
-      'remember_memory',
+      'memory_save',
       <String, dynamic>{
         'kind': 'decision',
-        'text': '用户决定保留本地编辑器缓存',
+        'body': '用户决定保留本地编辑器缓存',
         'objectRefs': <String>['code:lib/a.go'],
       },
       'call-accepted',
@@ -195,15 +200,15 @@ void main() {
     ]);
     final Object? retry = await callTool(
       tools,
-      'remember_memory',
+      'memory_save',
       <String, dynamic>{
         'kind': 'decision',
-        'text': '重试不应覆盖首次内容',
+        'body': '重试不应覆盖首次内容',
         'objectRefs': <String>['code:lib/missing.go'],
       },
       'call-accepted',
     );
-    expect((retry! as Map<String, dynamic>)['text'], '用户决定保留本地编辑器缓存');
+    expect((retry! as Map<String, dynamic>)['body'], '用户决定保留本地编辑器缓存');
     expect((retry as Map<String, dynamic>)['objectRefs'], <String>[
       'code:lib/a.go',
     ]);
@@ -221,10 +226,10 @@ void main() {
 
     final Object? missing = await callTool(
       tools,
-      'remember_memory',
+      'memory_save',
       <String, dynamic>{
         'kind': 'decision',
-        'text': '引用不存在的对象',
+        'body': '引用不存在的对象',
         'objectRefs': <String>['code:lib/missing.go'],
       },
       'call-missing',
@@ -233,14 +238,13 @@ void main() {
     for (final ref in [
       'code:../repo/lib/a.go',
       'code:/lib/a.go',
-      'symbol:repo.Store',
     ]) {
       final invalid = await callTool(
         tools,
-        'remember_memory',
+        'memory_save',
         <String, dynamic>{
           'kind': 'decision',
-          'text': ref,
+          'body': ref,
           'objectRefs': [ref],
         },
         'invalid-$ref',
@@ -250,11 +254,11 @@ void main() {
 
     final Object? plainFact = await callTool(
       tools,
-      'remember_memory',
-      <String, dynamic>{'kind': 'fact', 'text': '编辑器入口'},
+      'memory_save',
+      <String, dynamic>{'kind': 'fact', 'body': '编辑器入口'},
       'call-fact',
     );
-    expect((plainFact! as Map<String, dynamic>)['text'], '编辑器入口');
+    expect((plainFact! as Map<String, dynamic>)['body'], '编辑器入口');
   });
 
   test('记忆和模块文件引用都拒绝通过目录链接越出项目', () async {
@@ -266,9 +270,9 @@ void main() {
     addTearDown(() => link.deleteSync());
     final tools = executorFor('p1', allowRuntimeMemory: true);
     const ref = 'code:linked/other.go';
-    final result = await callTool(tools, 'remember_memory', {
+    final result = await callTool(tools, 'memory_save', {
       'kind': 'decision',
-      'text': '目录链接测试',
+      'body': '目录链接测试',
       'objectRefs': [ref],
     });
     expect((result as Map)['ok'], isFalse);
@@ -294,7 +298,8 @@ void main() {
           id: 'history',
           conversationId: 'c1',
           kind: AssistantMemoryKind.decision,
-          text: '保留原有约定',
+          title: '保留原有约定',
+          body: '保留原有约定',
           module: '',
           createdMs: 1,
           projectId: 'p1',
@@ -348,14 +353,12 @@ void main() {
     );
   });
 
-  test('initialize_memory_modules 登记为变更工具，只读模式不可用', () {
-    final AssistantToolSpec? spec =
-        desktopToolSpecsByName['initialize_memory_modules'];
+  test('memory_modules(initialize) 登记为记忆库权限且执行时校验写权限', () {
+    final AssistantToolSpec? spec = desktopToolSpecsByName['memory_modules'];
     expect(spec, isNotNull);
-    expect(spec!.mutating, isTrue, reason: '只读子代理不应拿到写模块的工具');
   });
 
-  test('list_memory_modules 只列出本项目模块，未归属项目时报错', () async {
+  test('memory_modules(list) 只列出本项目模块，未归属项目时报错', () async {
     await service.createMemoryModule(
       's1',
       '研发/编辑器',
@@ -366,8 +369,8 @@ void main() {
 
     final Map<String, dynamic> listed = await callTool(
       executorFor('p1'),
-      'list_memory_modules',
-      <String, dynamic>{},
+      'memory_modules',
+      <String, dynamic>{'action': 'list'},
     ) as Map<String, dynamic>;
     expect(listed['ok'], isTrue);
     expect(listed['count'], 1);
@@ -377,8 +380,8 @@ void main() {
 
     final Map<String, dynamic> missing = await callTool(
       executorFor(null),
-      'list_memory_modules',
-      <String, dynamic>{},
+      'memory_modules',
+      <String, dynamic>{'action': 'list'},
     ) as Map<String, dynamic>;
     expect(missing['ok'], isFalse);
     expect(missing['code'], 'missing_project');
@@ -399,30 +402,30 @@ void main() {
     }
 
     expect(
-      await ids('read_memory_graph', <String, dynamic>{
+      await ids('memory_search', <String, dynamic>{
+        'query': '',
         'module': '未分类',
         'limit': 10,
       }),
       <String>['m2'],
-      reason: '未分类等价于 module 为空',
     );
     expect(
-      await ids('read_memory_graph', <String, dynamic>{
+      await ids('memory_search', <String, dynamic>{
+        'query': '',
         'module': '研发/编辑器',
         'limit': 10,
       }),
       <String>['m1'],
     );
     expect(
-      await ids('search_memory_graph', <String, dynamic>{
+      await ids('memory_search', <String, dynamic>{
         'query': '偏好',
         'module': '未分类',
       }),
       <String>['m2'],
-      reason: '检索同样按未归类语义过滤',
     );
     expect(
-      await ids('search_memory_graph', <String, dynamic>{
+      await ids('memory_search', <String, dynamic>{
         'query': '偏好',
         'module': '研发/编辑器',
       }),
@@ -430,7 +433,7 @@ void main() {
     );
   });
 
-  test('initialize_memory_modules 报告覆盖前的模块数量', () async {
+  test('memory_modules(initialize) 报告覆盖前的模块数量', () async {
     await service.createMemoryModule('s1', '旧模块', projectId: 'p1');
     final Map<String, dynamic> result = await callInitialize(
       executorFor('p1'),
@@ -443,7 +446,7 @@ void main() {
     expect(result['saved'], 1);
   });
 
-  test('initialize_memory_modules 写入模块树：补父级、覆盖本项目、保留其它项目', () async {
+  test('memory_modules(initialize) 写入模块树：补父级、覆盖本项目、保留其它项目', () async {
     await bindProject();
     await service.createMemoryModule('s1', '旧模块', projectId: 'p1');
     await service.createMemoryModule('s1', '运营', projectId: 'p2');
@@ -495,7 +498,7 @@ void main() {
     );
   });
 
-  test('initialize_memory_modules 非法提交整份拒绝，模块行保持不变', () async {
+  test('memory_modules(initialize) 非法提交整份拒绝，模块行保持不变', () async {
     await service.createMemoryModule('s1', '旧模块', projectId: 'p1');
     final Map<String, dynamic> result = await callInitialize(
       executorFor('p1'),
@@ -509,7 +512,7 @@ void main() {
     expect(await projectModuleNames('p1'), <String>['旧模块']);
   });
 
-  test('initialize_memory_modules 缺少项目归属或未授权时拒绝', () async {
+  test('memory_modules(initialize) 缺少项目归属或未授权时拒绝', () async {
     final Map<String, dynamic> missing = await callInitialize(
       executorFor(null),
       <Object?>[
@@ -524,12 +527,17 @@ void main() {
       paths: paths,
       spaceId: 's1',
       projectId: 'p1',
+      dataPermissions: const AssistantDataPermissions(
+        read: <AssistantDataDomain>{AssistantDataDomain.memory},
+        write: <AssistantDataDomain>{},
+      ),
     );
     final String denied = await readonly.execute(
       AssistantToolCall(
         id: 'call-modules',
-        name: 'initialize_memory_modules',
+        name: 'memory_modules',
         argumentsJson: jsonEncode(<String, dynamic>{
+          'action': 'initialize',
           'modules': <Object?>[
             <String, Object?>{'path': '研发'},
           ],
@@ -540,7 +548,7 @@ void main() {
     expect(await projectModuleNames('p1'), isEmpty);
   });
 
-  test('initialize_memory_modules 不写记忆记录', () async {
+  test('memory_modules(initialize) 不写记忆记录', () async {
     await seedMemory(id: 'm1', text: '用户偏好源码模式');
     await callInitialize(executorFor('p1'), <Object?>[
       <String, Object?>{'path': '偏好', 'summary': '长期偏好'},
@@ -550,10 +558,8 @@ void main() {
     );
     try {
       final List<AssistantMemoryRecord> records =
-          await SqliteAssistantMemoryStore(database).search(
-            query: '',
-            kinds: <AssistantMemoryKind>{AssistantMemoryKind.fact},
-            limit: -1,
+          await SqliteAssistantMemoryStore(database).listAll(
+            includeSuperseded: true,
           );
       expect(records.map((AssistantMemoryRecord record) => record.id), <String>[
         'm1',

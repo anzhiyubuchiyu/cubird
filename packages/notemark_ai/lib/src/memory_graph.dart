@@ -4,7 +4,7 @@ import 'memory.dart';
 const String assistantMemoryModuleObjectRelation = '模块归类';
 const String assistantMemoryObjectReferenceRelation = '对象引用';
 
-/// 图谱中的节点：项目、模块、记忆与实体。
+/// 图谱中的节点：项目、模块、记忆、实体与项目认知对象。
 class AssistantMemoryGraphNode {
   const AssistantMemoryGraphNode({
     required this.id,
@@ -16,12 +16,11 @@ class AssistantMemoryGraphNode {
     this.executing = false,
     this.record,
   });
+
   final String id;
   final String title;
   final String kind;
   final String module;
-
-  /// 记忆绑定的会话 id（子代理为 `<父会话>--sub--<子代理>`）；非记忆节点为空串。
   final String conversationId;
   final String projectId;
   final bool executing;
@@ -48,27 +47,19 @@ class AssistantActiveTurn {
   final String module;
 }
 
-/// 没有项目归属的数据（记忆、实体）在「未关联项目」作用域下的合成项目 id。
-///
-/// 与工作空间层 `ProjectDescriptor.defaultId` 使用同一个字面值：页面用这个 id
-/// 表示「未关联项目」兜底作用域，只保留没有项目归属的数据。
+/// 全局/未关联项目记忆在图谱视图下的合成项目根 id。
 const String unattributedMemoryProjectId = 'default';
 
-/// 项目根节点的 id。
 String _projectNodeId(String projectId) => 'project:$projectId';
 
-/// 项目下模块节点的 id：模块路径按项目隔离，两个项目的同名模块不会合并。
-/// 没有项目上下文时退回不带前缀的路径 id。
 String _moduleNodeId(String projectId, String modulePath) =>
     projectId.isEmpty ? 'module:$modulePath' : 'module:$projectId/$modulePath';
 
-/// 项目下代表「没有模块归属」的合成模块名。
 const String _unclassifiedModuleName = '未分类';
 
 String _unclassifiedModuleNodeId(String projectId) =>
     _moduleNodeId(projectId, _unclassifiedModuleName);
 
-/// 「未关联项目」作用域里把没有项目前缀的模块 id 归到该兜底项目下。
 String _unattributedNodeId(String id) {
   const String prefix = 'module:';
   if (!id.startsWith(prefix)) return id;
@@ -77,9 +68,6 @@ String _unattributedNodeId(String id) {
   return '$prefix$unattributedMemoryProjectId/$rest';
 }
 
-String _normalizeModulePath(String path) => normalizeMemoryModulePath(path);
-
-/// 认知对象节点的 id：模块归类或记忆对象引用在记忆图谱里的节点标识。
 String _objectNodeId(String objectId) => 'object:$objectId';
 
 String _projectTitle(Map<String, String> projectNames, String projectId) {
@@ -111,16 +99,23 @@ bool _turnCoversModule(
   String modulePath,
 ) => turns.any((AssistantActiveTurn turn) {
   if (turn.projectId != projectId) return false;
-  final String module = _normalizeModulePath(turn.module);
+  final String module = normalizeMemoryModulePath(turn.module);
   return module == modulePath || module.startsWith('$modulePath/');
 });
 
-/// 记忆图谱：项目—模块—记忆—实体与项目认知对象。
-///
-/// 项目根在最上层；模块节点按项目隔离（模块路径的每一段都是模块节点），
-/// 没有模块归属或模块不在该项目模块树里的记忆挂到该项目的「未分类」模块下。
-/// 对话消息与工具调用不是记忆节点；记忆条目由主模型自主保存的事实、偏好与决定构成，
-/// 实体由记忆条目自带；模块归类与对象引用连接到项目认知对象，连线表示归属、提及、共现和显式引用。
+/// 从 `code:` 路径推导冷启动自动聚簇名（仅在记忆未归入模块且未初始化模块树时使用）。
+String _autoGroupName(AssistantMemoryRecord record) {
+  for (final String ref in record.objectRefs) {
+    if (!ref.startsWith('code:')) continue;
+    final String path = ref.substring(5);
+    final List<String> parts = path.split('/');
+    if (parts.length > 1) return parts.first;
+    if (parts.isNotEmpty && parts.first.isNotEmpty) return parts.first;
+  }
+  return record.kind.label;
+}
+
+/// 记忆关系图谱快照：项目—模块—记忆—实体—认知对象，以及取代/矛盾/佐证/共现关系。
 class AssistantMemoryGraphSnapshot {
   const AssistantMemoryGraphSnapshot({
     this.nodes = const <AssistantMemoryGraphNode>[],
@@ -129,15 +124,13 @@ class AssistantMemoryGraphSnapshot {
     this.projectNames = const <String, String>{},
     this._activeTurns = const <AssistantActiveTurn>[],
   });
+
   final List<AssistantMemoryGraphNode> nodes;
   final List<AssistantMemoryGraphEdge> edges;
   final Set<String> projects;
-
-  /// 项目 id 到显示名；没有登记显示名的项目用 id 作为标题。
   final Map<String, String> projectNames;
   final List<AssistantActiveTurn> _activeTurns;
 
-  /// 用项目显示名替换项目根标题；只改名，不新增项目根。
   AssistantMemoryGraphSnapshot withProjectNames(Map<String, String> names) {
     if (names.isEmpty) return this;
     final Map<String, String> merged = <String, String>{
@@ -165,32 +158,39 @@ class AssistantMemoryGraphSnapshot {
     );
   }
 
-  /// 按会话或项目筛选记忆；模块树、项目根与「未分类」模块按项目一并保留。
+  /// 按会话、项目与历史状态筛选。
   AssistantMemoryGraphSnapshot scope({
     String? conversationId,
     String? projectId,
+    bool includeSuperseded = false,
   }) {
-    if (conversationId == null && projectId == null) return this;
-    // 「未关联项目」兜底作用域：只保留没有项目归属的记忆与实体，并把它们
-    // 归到合成的 未关联项目 根下（不再出现「全部项目」这种聚合视图）。
     final bool unattributed = projectId == unattributedMemoryProjectId;
     bool isUnattributed(String id) =>
         id.isEmpty || id == unattributedMemoryProjectId;
     final List<AssistantActiveTurn> turns = <AssistantActiveTurn>[
       for (final AssistantActiveTurn turn in _activeTurns)
         if ((conversationId == null || turn.conversationId == conversationId) &&
-            (unattributed
-                ? isUnattributed(turn.projectId)
-                : projectId == null || turn.projectId == projectId))
+            (projectId == null ||
+                (unattributed
+                    ? isUnattributed(turn.projectId)
+                    : turn.projectId == projectId)))
           turn,
     ];
-    bool keepsRecord(AssistantMemoryRecord record) =>
-        (conversationId == null || record.conversationId == conversationId) &&
-        (projectId == null
-            ? true
-            : unattributed
-            ? isUnattributed(record.projectId)
-            : record.projectId == projectId);
+    bool keepsRecord(AssistantMemoryRecord record) {
+      if (!includeSuperseded &&
+          (record.status == AssistantMemoryStatus.superseded ||
+              record.status == AssistantMemoryStatus.archived)) {
+        return false;
+      }
+      if (conversationId != null && record.conversationId != conversationId) {
+        return false;
+      }
+      if (projectId == null) return true;
+      return unattributed
+          ? isUnattributed(record.projectId)
+          : record.projectId == projectId;
+    }
+
     final Set<String> memoryIds = <String>{
       for (final AssistantMemoryGraphNode node in nodes)
         if (node.record case final AssistantMemoryRecord record)
@@ -221,12 +221,12 @@ class AssistantMemoryGraphSnapshot {
         'memory' ||
         'fact' ||
         'preference' ||
-        'decision' => memoryIds.contains(node.id),
+        'decision' ||
+        'lesson' ||
+        'constraint' ||
+        'handoff' => memoryIds.contains(node.id),
         'entity' => entityIds.contains(node.id),
         'project' => projectIds.contains(node.projectId),
-        // 模块与索引占位节点只在所属项目里出现：按项目筛选时，没有项目归属
-        // 的节点不属于任何项目，不能夹带进该项目的视图；「未关联项目」兜底
-        // 作用域恰好相反，只收没有项目归属的节点。
         _ =>
           unattributed
               ? isUnattributed(node.projectId)
@@ -285,18 +285,18 @@ class AssistantMemoryGraphSnapshot {
       }
     }
     for (final String id in projectIds) {
-      kept.putIfAbsent(id, () => _projectNode(id, projectNames));
+      final String projectKey = _projectNodeId(id);
+      kept.putIfAbsent(projectKey, () => _projectNode(id, projectNames));
       final String unclassifiedId = _unclassifiedModuleNodeId(id);
-      kept.putIfAbsent(unclassifiedId, () => _unclassifiedNode(id));
-      // 项目根与「未分类」一起补出时补上项目归属边：未分类是项目下的二级
-      // 节点，不是独立根。
-      keepEdge(
-        AssistantMemoryGraphEdge(_projectNodeId(id), unclassifiedId, '项目归属'),
+      final bool hasUnclassified = scopedEdges.values.any(
+        (AssistantMemoryGraphEdge e) => e.from == unclassifiedId,
       );
+      if (hasUnclassified || kept.containsKey(unclassifiedId)) {
+        kept.putIfAbsent(unclassifiedId, () => _unclassifiedNode(id));
+        keepEdge(AssistantMemoryGraphEdge(projectKey, unclassifiedId, '项目归属'));
+      }
     }
     if (unattributed) {
-      // 没有项目归属的记忆在构图时不会有归属边（归属边只按项目写），这里
-      // 把它们统一挂到未关联项目的「未分类」下；已有归属边的记忆保持原样。
       final String unclassifiedId = _unclassifiedModuleNodeId(
         unattributedMemoryProjectId,
       );
@@ -307,27 +307,27 @@ class AssistantMemoryGraphSnapshot {
       for (final AssistantMemoryGraphNode node in kept.values.toList()) {
         final AssistantMemoryRecord? record = node.record;
         if (record == null || owned.contains(node.id)) continue;
-        if (const <String>{
-          'project',
-          'module',
-          'entity',
-          'object',
-          'code-file',
-          'code-symbol',
-        }.contains(node.kind)) {
-          continue;
-        }
         final String moduleId = record.module.isEmpty
             ? unclassifiedId
             : _unattributedNodeId(_moduleNodeId('', record.module));
         final String owner = kept.containsKey(moduleId)
             ? moduleId
             : unclassifiedId;
+        if (owner == unclassifiedId && !kept.containsKey(unclassifiedId)) {
+          kept[unclassifiedId] = _unclassifiedNode(unattributedMemoryProjectId);
+          keepEdge(
+            AssistantMemoryGraphEdge(
+              _projectNodeId(unattributedMemoryProjectId),
+              unclassifiedId,
+              '项目归属',
+            ),
+          );
+        }
         keepEdge(
           AssistantMemoryGraphEdge(
             owner,
             node.id,
-            record.manualAssignment ? '手动归属' : '记忆归属',
+            record.manualModule ? '手动归属' : '记忆归属',
           ),
         );
       }
@@ -341,12 +341,12 @@ class AssistantMemoryGraphSnapshot {
     );
   }
 
+  /// 仅保留当前有活跃回合覆盖的节点与对应边。
   AssistantMemoryGraphSnapshot executingOnly() {
     final Set<String> ids = <String>{
       for (final AssistantMemoryGraphNode node in nodes)
         if (node.executing) node.id,
     };
-
     return AssistantMemoryGraphSnapshot(
       nodes: nodes
           .where((AssistantMemoryGraphNode node) => ids.contains(node.id))
@@ -363,18 +363,12 @@ class AssistantMemoryGraphSnapshot {
     );
   }
 
-  /// 由记忆记录、模块目录与执行中的回合构建图谱。
-  ///
-  /// [projectNames] 提供项目根标题。项目根来自记忆记录、执行中的回合与模块行
-  /// 三处的项目归属：只有模块、还没有记忆的项目也有项目根。模块节点来自模块
-  /// 目录、模块记录和执行中的回合，记录里的模块路径只用于决定记忆挂在哪个
-  /// 模块上，不会自行生成模块节点；找不到对应模块节点的记忆挂到该项目的
-  /// 「未分类」模块下。模块行按自身的项目归属落到对应项目；没有项目上下文
-  /// （整个空间都没有项目归属）时模块路径直接成节点。
-  ///
+  /// 由模块目录、记忆记录、显式关系边与活跃回合构建完整图谱快照。
   factory AssistantMemoryGraphSnapshot.fromRecords({
     required List<AssistantMemoryModule> modules,
     required List<AssistantMemoryRecord> records,
+    List<AssistantMemoryGraphEdge> extraEdges =
+        const <AssistantMemoryGraphEdge>[],
     List<AssistantActiveTurn> activeTurns = const <AssistantActiveTurn>[],
     bool includeEmptyModules = true,
     Map<String, String> projectNames = const <String, String>{},
@@ -388,13 +382,12 @@ class AssistantMemoryGraphSnapshot {
         if (record.projectId.isNotEmpty) record.projectId,
       for (final AssistantActiveTurn turn in activeTurns)
         if (turn.projectId.isNotEmpty) turn.projectId,
-      // 模块行自带项目归属：只有模块、还没有记忆的项目同样要有项目根，
-      // 否则模块会失去项目前缀，串到别的项目视图里。
       for (final AssistantMemoryModule module in modules)
         if (includeEmptyModules && module.projectId.isNotEmpty)
           module.projectId,
     };
     final List<String> orderedProjects = projects.toList()..sort();
+
     void edge(String from, String to, String relation) {
       edges['$from|$to|$relation'] = AssistantMemoryGraphEdge(
         from,
@@ -409,17 +402,11 @@ class AssistantMemoryGraphSnapshot {
         projectNames,
       );
       nodes[project.id] = project;
-      final AssistantMemoryGraphNode unclassified = _unclassifiedNode(
-        projectId,
-      );
-      nodes[unclassified.id] = unclassified;
-      edge(project.id, unclassified.id, '项目归属');
     }
 
-    /// 模块树按项目建立；路径的每一段都是一个模块节点。
     final Map<String, Set<String>> treePaths = <String, Set<String>>{};
     void addModule(String projectId, String path) {
-      final String normalized = _normalizeModulePath(path);
+      final String normalized = normalizeMemoryModulePath(path);
       if (normalized.isEmpty) return;
       final Set<String> known = treePaths[projectId] ??= <String>{};
       final List<String> parts = normalized.split('/');
@@ -451,23 +438,12 @@ class AssistantMemoryGraphSnapshot {
     }
 
     if (includeEmptyModules) {
-      // 模块行按自身项目归属落到对应项目根下；未归属项目的模块行只在整个
-      // 空间都没有项目时才按纯路径成节点，否则不进任何项目的模块树。
       for (final AssistantMemoryModule module in modules) {
         if (module.projectId.isEmpty) {
           if (orderedProjects.isEmpty) addModule('', module.name);
           continue;
         }
         addModule(module.projectId, module.name);
-      }
-    }
-
-    for (final AssistantMemoryRecord record in records) {
-      if (record.kind != AssistantMemoryKind.module) continue;
-      if (record.projectId.isNotEmpty) {
-        addModule(record.projectId, record.module);
-      } else if (orderedProjects.isEmpty) {
-        addModule('', record.module);
       }
     }
     for (final AssistantActiveTurn turn in activeTurns) {
@@ -478,25 +454,23 @@ class AssistantMemoryGraphSnapshot {
       }
     }
 
-    // 模块到认知对象的导航归类：只在模块节点存在的项目里连边，对象节点按
-    // 对象 id 合成，投影侧会用索引里的完整信息替换同名节点。
     for (final AssistantMemoryModule module in modules) {
       if (module.projectId.isEmpty || module.name.isEmpty) continue;
       final String moduleId = _moduleNodeId(module.projectId, module.name);
-      final AssistantMemoryGraphNode? moduleNode = nodes[moduleId];
-      if (moduleNode == null) continue;
+      if (!nodes.containsKey(moduleId)) continue;
       for (final String raw in module.objectRefs) {
         final String objectId = raw.trim();
         if (!isProjectFileRef(objectId)) continue;
         final String target = _objectNodeId(objectId);
-        if (!nodes.containsKey(target)) {
-          nodes[target] = AssistantMemoryGraphNode(
+        nodes.putIfAbsent(
+          target,
+          () => AssistantMemoryGraphNode(
             id: target,
             title: objectId,
             kind: 'object',
             projectId: module.projectId,
-          );
-        }
+          ),
+        );
         edge(moduleId, target, assistantMemoryModuleObjectRelation);
       }
     }
@@ -505,14 +479,11 @@ class AssistantMemoryGraphSnapshot {
     final Map<String, Set<String>> memoryEntities = <String, Set<String>>{};
     for (final AssistantMemoryRecord record in records) {
       if (record.kind == AssistantMemoryKind.module) continue;
-      final String module = _normalizeModulePath(record.module);
+      final String module = normalizeMemoryModulePath(record.module);
       final String id = 'memory:${record.id}';
-      final String text = record.text.replaceAll(RegExp(r'\s+'), ' ').trim();
       nodes[id] = AssistantMemoryGraphNode(
         id: id,
-        title: text.runes.length > 50
-            ? '${String.fromCharCodes(text.runes.take(50))}…'
-            : text,
+        title: truncateMemoryRunes(record.title, 50),
         kind: record.kind.wireName,
         module: module,
         conversationId: record.conversationId,
@@ -522,22 +493,50 @@ class AssistantMemoryGraphSnapshot {
       if (record.projectId.isNotEmpty) {
         final Set<String> known =
             treePaths[record.projectId] ?? const <String>{};
-        final String owner = module.isNotEmpty && known.contains(module)
-            ? _moduleNodeId(record.projectId, module)
-            : _unclassifiedModuleNodeId(record.projectId);
-        edge(owner, id, record.manualAssignment ? '手动归属' : '记忆归属');
+        final String owner;
+        if (module.isNotEmpty && known.contains(module)) {
+          owner = _moduleNodeId(record.projectId, module);
+        } else if (known.isEmpty) {
+          // 冷启动无模块清单时，按顶级目录或记忆类型自动聚簇。
+          final String autoGroup = _autoGroupName(record);
+          final String autoId = _moduleNodeId(record.projectId, autoGroup);
+          nodes.putIfAbsent(
+            autoId,
+            () => AssistantMemoryGraphNode(
+              id: autoId,
+              title: autoGroup,
+              kind: 'module',
+              module: autoGroup,
+              projectId: record.projectId,
+            ),
+          );
+          edge(_projectNodeId(record.projectId), autoId, '项目归属');
+          owner = autoId;
+        } else {
+          final String unclassifiedId = _unclassifiedModuleNodeId(
+            record.projectId,
+          );
+          nodes.putIfAbsent(
+            unclassifiedId,
+            () => _unclassifiedNode(record.projectId),
+          );
+          edge(_projectNodeId(record.projectId), unclassifiedId, '项目归属');
+          owner = unclassifiedId;
+        }
+        edge(owner, id, record.manualModule ? '手动归属' : '记忆归属');
         for (final String raw in record.objectRefs) {
           final String objectId = raw.trim();
-          if (!isProjectFileRef(objectId)) continue;
+          if (!isValidObjectRef(objectId)) continue;
           final String target = _objectNodeId(objectId);
-          if (!nodes.containsKey(target)) {
-            nodes[target] = AssistantMemoryGraphNode(
+          nodes.putIfAbsent(
+            target,
+            () => AssistantMemoryGraphNode(
               id: target,
               title: objectId,
               kind: 'object',
               projectId: record.projectId,
-            );
-          }
+            ),
+          );
           edge(id, target, assistantMemoryObjectReferenceRelation);
         }
       }
@@ -569,6 +568,25 @@ class AssistantMemoryGraphSnapshot {
           edge('entity:${keys[left]}', 'entity:${keys[right]}', '共现');
         }
       }
+    }
+
+    // 显式演化/冲突/佐证边（如 supersedes / contradicts / supports / relates_to）。
+    for (final AssistantMemoryGraphEdge extra in extraEdges) {
+      if (!nodes.containsKey(extra.from) || !nodes.containsKey(extra.to)) {
+        continue;
+      }
+      final String label = switch (extra.relation) {
+        MemoryEdgeRelations.supersedes => '取代',
+        MemoryEdgeRelations.contradicts => '矛盾',
+        MemoryEdgeRelations.supports => '佐证',
+        MemoryEdgeRelations.derivedFrom => '源自',
+        MemoryEdgeRelations.relatesTo => '关联',
+        MemoryEdgeRelations.coOccurs => '共现',
+        MemoryEdgeRelations.mentions => '提及',
+        MemoryEdgeRelations.aboutObject => assistantMemoryObjectReferenceRelation,
+        _ => extra.relation,
+      };
+      edge(extra.from, extra.to, label);
     }
 
     return AssistantMemoryGraphSnapshot(

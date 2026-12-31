@@ -91,7 +91,8 @@ void main() {
         conversationId: 'c-1',
         kind: AssistantMemoryKind.fact,
         module: '',
-        text: '无标识记忆',
+        title: '无标识记忆',
+        body: '无标识记忆',
         createdMs: 1,
       ),
     );
@@ -103,10 +104,10 @@ void main() {
       scoped.nodes.map((AssistantMemoryGraphNode node) => node.id),
       containsAll(<String>[
         'project:${conversation.projectId}',
-        'module:${conversation.projectId}/未分类',
+        'module:${conversation.projectId}/事实',
         'memory:m1',
       ]),
-      reason: '存量记忆按会话归属挂到该项目的未分类模块下',
+      reason: '无模块树时存量记忆按会话归属与类型自动聚簇到该项目下',
     );
 
     final AssistantMemoryGraphSnapshot other = await service
@@ -227,7 +228,8 @@ void main() {
         conversationId: 'c-gone',
         kind: AssistantMemoryKind.fact,
         module: '',
-        text: '已移除目录的旧记忆',
+        title: '已移除目录的旧记忆',
+        body: '已移除目录的旧记忆',
         createdMs: 1,
         projectId: 'ws-0123456789abcdef',
       ),
@@ -238,7 +240,8 @@ void main() {
         conversationId: 'c-gone',
         kind: AssistantMemoryKind.fact,
         module: '',
-        text: '历史项目记忆',
+        title: '历史项目记忆',
+        body: '历史项目记忆',
         createdMs: 2,
         projectId: 'legacy-project',
       ),

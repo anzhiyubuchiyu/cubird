@@ -26,6 +26,7 @@ class _NoticeService extends AssistantService {
     required super.secureStorage,
     required super.terminalEvents,
     required super.terminalControlChanges,
+    super.piGlobalAgentDir,
   });
 
   bool stopOnNotice = false;
@@ -59,7 +60,6 @@ class _WakeGateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -113,6 +113,7 @@ void main() {
       secureStorage: _Storage(),
       terminalEvents: terminalEvents.stream,
       terminalControlChanges: changes.stream,
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     final NotemarkDatabase database = NotemarkDatabase.openSpace(
       paths.databaseFile(spaceId),

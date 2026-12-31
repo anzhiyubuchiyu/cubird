@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 
 import 'drag_isolation.dart';
+import 'secondary_tap.dart';
 import 'tokens.dart';
 
 /// 贴边滚动条：拇指外缘与滚动区外缘重合的统一封装。
@@ -238,6 +239,43 @@ class _NotemarkTextAreaState extends State<NotemarkTextArea> {
   static EdgeInsets? _asInsets(EdgeInsetsGeometry? geometry) =>
       geometry is EdgeInsets ? geometry : null;
 
+  /// 当前文本域是否有可保留的非折叠选区。
+  bool get _hasTextSelection {
+    final TextEditingController? controller = widget.controller;
+    if (controller == null) return false;
+    final TextSelection selection = controller.selection;
+    return selection.isValid && !selection.isCollapsed;
+  }
+
+  /// 在子树里找 [EditableTextState]：TextField 不向外暴露它的输入框状态。
+  EditableTextState? _editableTextState() {
+    EditableTextState? result;
+    void visit(Element element) {
+      if (result != null) return;
+      if (element is StatefulElement && element.state is EditableTextState) {
+        result = element.state as EditableTextState;
+        return;
+      }
+      element.visitChildElements(visit);
+    }
+
+    context.visitChildElements(visit);
+    return result;
+  }
+
+  /// 右键只负责定菜单位置：保留选区、把焦点交回输入框，再显示原生菜单。
+  void _showSelectionMenu(Offset globalPosition) {
+    final EditableTextState? editable = _editableTextState();
+    if (editable == null) return;
+    // 记录右键落点，让菜单靠近点击处而不是选区端点。
+    editable.renderEditable.handleSecondaryTapDown(
+      TapDownDetails(globalPosition: globalPosition),
+    );
+    // 没有焦点的输入框不会建选区浮层：先要焦点，但焦点变化不会改写选区。
+    editable.requestKeyboard();
+    editable.toggleToolbar();
+  }
+
   @override
   Widget build(BuildContext context) {
     final InputDecoration decoration =
@@ -246,23 +284,28 @@ class _NotemarkTextAreaState extends State<NotemarkTextArea> {
         );
     return NotemarkScrollbar(
       controller: _scrollController,
-      child: TextField(
-        controller: widget.controller,
-        scrollController: _scrollController,
-        focusNode: widget.focusNode,
-        enabled: widget.enabled,
-        readOnly: widget.readOnly,
-        autofocus: widget.autofocus,
-        expands: widget.expands,
-        minLines: widget.minLines,
-        maxLines: widget.maxLines,
-        keyboardType: widget.keyboardType,
-        textAlign: widget.textAlign,
-        textAlignVertical: widget.textAlignVertical,
-        style: widget.style,
-        decoration: decoration,
-        onChanged: widget.onChanged,
-        onSubmitted: widget.onSubmitted,
+      child: NotemarkSecondaryTapInterceptor(
+        // 只有已有选区时才拦下右键：没有选区时保持框架默认的落点与光标行为。
+        claimWhen: () => _hasTextSelection,
+        onSecondaryTap: _showSelectionMenu,
+        child: TextField(
+          controller: widget.controller,
+          scrollController: _scrollController,
+          focusNode: widget.focusNode,
+          enabled: widget.enabled,
+          readOnly: widget.readOnly,
+          autofocus: widget.autofocus,
+          expands: widget.expands,
+          minLines: widget.minLines,
+          maxLines: widget.maxLines,
+          keyboardType: widget.keyboardType,
+          textAlign: widget.textAlign,
+          textAlignVertical: widget.textAlignVertical,
+          style: widget.style,
+          decoration: decoration,
+          onChanged: widget.onChanged,
+          onSubmitted: widget.onSubmitted,
+        ),
       ),
     );
   }

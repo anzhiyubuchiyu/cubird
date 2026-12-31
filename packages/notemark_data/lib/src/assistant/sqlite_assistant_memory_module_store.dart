@@ -7,14 +7,9 @@ import 'package:sqlite3/sqlite3.dart' show ResultSet, Row;
 import '../database/database.dart';
 
 /// 记忆模块存储：模块节点写入 `learning_objects(kind='collection')`，
-/// 消息归属通过 `learning_records.payload.module` 维护。
+/// 记忆归属维护在 `memories.module_path` 与 `memories.manual_module`。
 ///
-/// 模块行 payload 为 [AssistantMemoryModule.toJson]，其中 `objectRefs` 是该模块
-/// 归类的文件引用列表（模块侧导航关系）。
-///
-/// 模块行按项目归档：`payload.projectId` 为空的模块未归属任何项目。
-/// 改名、合并、删除与扁平化只在模块所属项目内改消息归属；未归属项目的模块
-/// 行沿用全局语义。
+/// 所有操作严格按 `projectId` 隔离。
 class SqliteAssistantMemoryModuleStore {
   SqliteAssistantMemoryModuleStore(this._database);
 
@@ -45,6 +40,22 @@ class SqliteAssistantMemoryModuleStore {
     return modules;
   }
 
+  /// 按关键词检索指定项目下的模块（空模块同样可搜）。
+  Future<List<AssistantMemoryModule>> searchForProject(
+    String projectId,
+    String query,
+  ) async {
+    final List<AssistantMemoryModule> all = await listForProject(projectId);
+    final String term = query.trim().toLowerCase();
+    if (term.isEmpty) return all;
+    return <AssistantMemoryModule>[
+      for (final AssistantMemoryModule module in all)
+        if (module.name.toLowerCase().contains(term) ||
+            module.summary.toLowerCase().contains(term))
+          module,
+    ];
+  }
+
   Future<AssistantMemoryModule> create({
     required String name,
     required int nowMs,
@@ -65,9 +76,6 @@ class SqliteAssistantMemoryModuleStore {
   }
 
   /// 覆盖某项目的模块行：软删该项目既有模块，再写入新的模块行。
-  ///
-  /// 每个模块连同它归类的对象 id 一起写入；记忆记录不改动：重新初始化后路径
-  /// 仍存在的模块继续挂着原有记忆，消失的路径在构图时归入「未分类」。
   Future<List<AssistantMemoryModule>> replaceForProject({
     required String projectId,
     required List<({String name, String summary, List<String> objectRefs})>
@@ -100,7 +108,6 @@ class SqliteAssistantMemoryModuleStore {
     return created;
   }
 
-  /// 清空某项目的模块行；记忆记录不改动。
   Future<void> deleteForProject(String projectId, {required int nowMs}) async {
     _database.execute(
       'UPDATE learning_objects SET deleted=1, updated_ms=? '
@@ -143,7 +150,6 @@ class SqliteAssistantMemoryModuleStore {
     _clearModuleForRecords(path, projectId: module?.projectId ?? '');
   }
 
-  /// 把 [fromName] 的消息合并到 [toName]，并删除来源模块。
   Future<void> merge(
     String fromId,
     String fromName,
@@ -163,10 +169,6 @@ class SqliteAssistantMemoryModuleStore {
     );
   }
 
-  /// 扁平化模块：消息恢复为未分类，模块保留。
-  ///
-  /// 未指定 [projectId] 时按模块行的项目归属自动确定范围；同名模块跨多个
-  /// 项目时按全局处理。
   Future<void> flatten(String name, {String? projectId}) async {
     final String path = normalizeMemoryModulePath(name);
     _clearModuleForRecords(
@@ -175,11 +177,10 @@ class SqliteAssistantMemoryModuleStore {
     );
   }
 
-  Future<void> assignMessage(String messageId, String module) async {
+  Future<void> assignMessage(String memoryId, String module) async {
     _database.execute(
-      r"UPDATE learning_records SET payload=json_set(payload,'$.module',?,'$.manualAssignment',json('true')) "
-      'WHERE id=?',
-      <Object?>[module, messageId],
+      'UPDATE memories SET module_path=?, manual_module=1 WHERE id=?',
+      <Object?>[normalizeMemoryModulePath(module), memoryId],
     );
   }
 
@@ -189,12 +190,17 @@ class SqliteAssistantMemoryModuleStore {
     }
   }
 
-  Future<int> countMessages(String module) async {
-    final ResultSet rows = _database.select(
-      'SELECT COUNT(*) AS c FROM learning_records WHERE deleted=0 '
-      r"AND json_extract(payload,'$.module')=?",
-      <Object?>[module],
-    );
+  Future<int> countMessages(String module, {String? projectId}) async {
+    final String path = normalizeMemoryModulePath(module);
+    final ResultSet rows = projectId == null
+        ? _database.select(
+            "SELECT COUNT(*) AS c FROM memories WHERE invalid_at_ms IS NULL AND status != 'archived' AND module_path=?",
+            <Object?>[path],
+          )
+        : _database.select(
+            "SELECT COUNT(*) AS c FROM memories WHERE invalid_at_ms IS NULL AND status != 'archived' AND project_id=? AND module_path=?",
+            <Object?>[projectId, path],
+          );
     return (rows.first['c'] as int?) ?? 0;
   }
 
@@ -203,12 +209,11 @@ class SqliteAssistantMemoryModuleStore {
     return byName != 0 ? byName : a.id.compareTo(b.id);
   }
 
-  /// 对象 id 去掉首尾空白、丢弃空项与重复项，并固定为不可变列表。
   static List<String> _cleanObjectRefs(List<String> objectRefs) {
     final List<String> cleaned = <String>[];
     for (final String raw in objectRefs) {
       final String id = raw.trim();
-      if (!isProjectFileRef(id) || cleaned.contains(id)) continue;
+      if (!isValidObjectRef(id) || cleaned.contains(id)) continue;
       cleaned.add(id);
     }
     return List<String>.unmodifiable(cleaned);
@@ -243,7 +248,6 @@ class SqliteAssistantMemoryModuleStore {
     return rows.isEmpty ? null : _decode(rows.first);
   }
 
-  /// 同名模块只属于一个项目时返回该项目，否则返回空串（按全局处理）。
   String _uniqueProjectOf(String path) {
     final ResultSet rows = _database.select(
       'SELECT $_columns FROM learning_objects '
@@ -259,38 +263,30 @@ class SqliteAssistantMemoryModuleStore {
     return projects.length == 1 ? projects.first : '';
   }
 
-  /// 改消息归属；[projectId] 非空时只改该项目的记忆。
   void _setModuleForRecords(String from, String to, {String projectId = ''}) {
     if (projectId.isEmpty) {
       _database.execute(
-        r"UPDATE learning_records SET payload=json_set(payload,'$.module',?) "
-        r"WHERE json_extract(payload,'$.module')=?",
+        'UPDATE memories SET module_path=? WHERE module_path=?',
         <Object?>[to, from],
       );
       return;
     }
     _database.execute(
-      r"UPDATE learning_records SET payload=json_set(payload,'$.module',?) "
-      r"WHERE json_extract(payload,'$.module')=? "
-      r"AND json_extract(payload,'$.projectId')=?",
+      'UPDATE memories SET module_path=? WHERE module_path=? AND project_id=?',
       <Object?>[to, from, projectId],
     );
   }
 
-  /// 清空归属时一并撤销手动标记，避免删除模块后仍显示“手动归属”。
   void _clearModuleForRecords(String from, {String projectId = ''}) {
     if (projectId.isEmpty) {
       _database.execute(
-        r"UPDATE learning_records SET payload=json_set(payload,'$.module','','$.manualAssignment',json('false')) "
-        r"WHERE json_extract(payload,'$.module')=?",
+        "UPDATE memories SET module_path='', manual_module=0 WHERE module_path=?",
         <Object?>[from],
       );
       return;
     }
     _database.execute(
-      r"UPDATE learning_records SET payload=json_set(payload,'$.module','','$.manualAssignment',json('false')) "
-      r"WHERE json_extract(payload,'$.module')=? "
-      r"AND json_extract(payload,'$.projectId')=?",
+      "UPDATE memories SET module_path='', manual_module=0 WHERE module_path=? AND project_id=?",
       <Object?>[from, projectId],
     );
   }

@@ -7,13 +7,11 @@ import 'gateway.dart';
 import 'models.dart';
 import 'providers.dart';
 
-/// 供应商模型清单查询：按接口协议请求 `models` 端点，取出可选的模型标识。
+/// 供应商模型清单 HTTP 查询与响应解析工具。
 ///
-/// Chat Completions 与 Responses 走 OpenAI 风格 `GET <服务地址>/models`，
-/// 认证用 `Authorization: Bearer <密钥>`；Messages 走 Anthropic 风格
-/// `GET <服务地址>/v1/models`，认证用 `x-api-key` 与 `anthropic-version`。
-/// 服务地址里若已带该协议的接口后缀（`/chat/completions`、`/responses`、
-/// `/messages`）会先去掉，再拼接模型列表路径。
+/// 桌面端运行期通过 Pi Worker 的 `remoteModels` 帧解析 `auth.json`、`models.json`、
+/// `$ENV` / `${ENV}` / `!command`、`headers` 与 OAuth 后发起请求；此处保留纯 Dart
+/// 协议地址拼接、请求头构造与响应解析逻辑，供无 Worker 场景与测试复用。
 class AssistantModelCatalog {
   const AssistantModelCatalog({this.timeout = const Duration(seconds: 20)});
 

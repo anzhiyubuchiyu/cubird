@@ -268,7 +268,8 @@ void main() {
         conversationId: 'c1',
         kind: AssistantMemoryKind.fact,
         module: 'notes',
-        text: '关于项目笔记的历史回复',
+        title: '关于项目笔记的历史回复',
+        body: '关于项目笔记的历史回复',
         createdMs: 1000,
         turnId: turnId,
       ),
@@ -280,18 +281,18 @@ void main() {
       conversationId: 'c1',
       turnId: turnId,
       allowWrites: true,
+      allowRuntimeMemory: true,
       mode: AssistantPermissionMode.acceptEdits,
       clock: () => DateTime.fromMillisecondsSinceEpoch(1000),
     );
 
-    // 先按 id 读取本轮节点，工具才会记住"已确认"，允许后续调整归属。
     final List<dynamic> confirmed =
         jsonDecode(
               await executor.execute(
                 const AssistantToolCall(
                   id: 'read-confirm',
-                  name: 'read_memory_graph',
-                  argumentsJson: '{"id":"memory-1"}',
+                  name: 'memory_get',
+                  argumentsJson: '{"ids":["memory-1"]}',
                 ),
               ),
             )
@@ -300,8 +301,12 @@ void main() {
 
     final Map<String, dynamic> written = await call(
       executor,
-      'write_memory_graph',
-      <String, dynamic>{'id': 'memory-1', 'module': 'notes/项目'},
+      'memory_revise',
+      <String, dynamic>{
+        'action': 'correct',
+        'id': 'memory-1',
+        'module': 'notes/项目',
+      },
     );
     expect(written['module'], 'notes/项目');
 
@@ -310,8 +315,8 @@ void main() {
               await executor.execute(
                 const AssistantToolCall(
                   id: 'search',
-                  name: 'search_memory_graph',
-                  argumentsJson: '{"query":"笔记"}',
+                  name: 'memory_search',
+                  argumentsJson: '{"query":"笔记","scope":"all"}',
                 ),
               ),
             )
@@ -323,8 +328,8 @@ void main() {
               await executor.execute(
                 const AssistantToolCall(
                   id: 'read',
-                  name: 'read_memory_graph',
-                  argumentsJson: '{"limit":5}',
+                  name: 'memory_search',
+                  argumentsJson: '{"query":"","scope":"all","limit":5}',
                 ),
               ),
             )

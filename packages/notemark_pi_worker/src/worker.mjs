@@ -2,6 +2,7 @@ import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { decodeFrame, encodeFrame } from './protocol.mjs';
 import { SessionHost } from './runtime.mjs';
+import { chatModelsFor, remoteModelsFor } from './model_runtime.mjs';
 
 const DEFAULT_TOOL_TIMEOUT_MS = 10 * 60 * 1000;
 const DEFAULT_HOST_TIMEOUT_MS = 2 * 60 * 1000;
@@ -171,6 +172,18 @@ export function createWorkerTransport(
           id,
           payload: { commands: sessions.commands.snapshot({ conversationId: payload.conversationId || '' }) },
         });
+        write({ type: 'end', id });
+        return;
+      }
+      case 'chatModels': {
+        const models = await chatModelsFor(frame.payload || {});
+        write({ type: 'event', id, payload: { models } });
+        write({ type: 'end', id });
+        return;
+      }
+      case 'remoteModels': {
+        const models = await remoteModelsFor(frame.payload || {});
+        write({ type: 'event', id, payload: { models } });
         write({ type: 'end', id });
         return;
       }

@@ -49,7 +49,7 @@ Cubird's AGENT pairs the **Pi runtime (`notemark_pi_worker`)** with a **Dart hos
 - **Full MCP exposure modes**: configure each MCP server independently with transport (`STDIO` / `HTTP`) and tool exposure — `direct`, `deferred` (search on demand), `codemode` (scripted calls), or `hidden`.
 - **Skills & slash commands**: discover `SKILL.md` in priority order (built-in `codebase-memory` → workspace `.agents/skills` & `.notemark/skills` → global/custom roots → Pi-compatible root); trigger `/compact`, prompt templates, and `/skill:<name>` in the composer, or mention `$skill-name` inline.
 - **On-demand tool discovery**: enable `tool_search` to defer domain tools until needed, with `load_tool_group` to pull in a whole authorized group for bulk operations and keep context lean.
-- **Pi ecosystem compatibility**: opt in to reuse `~/.pi/agent` global rules, skills, MCP servers, and per-file authorized extensions; workspace `AGENTS.md` / `CLAUDE.md` / `.local.md` rules load automatically every turn.
+- **Pi integration** shares provider settings and global rules with Pi. Enable Pi skills and MCP servers in settings and authorize extensions individually. Workspace `AGENTS.md`, `CLAUDE.md`, and `.local.md` rules load automatically each turn.
 
 **Clear Permission Boundaries**
 
@@ -125,7 +125,9 @@ Resolved at startup in priority order (all paths derived via `NotemarkV2Paths` /
 - **Content data root**: `--data-root=<path>` → `NOTEMARK_DATA_ROOT` → `%APPDATA%\Notemark`
   Stores `registry.db`, `user-settings.db`, `workbench-session.json`, `window-geometry.json`, `logs/`, and isolated `spaces/<spaceId>/` directories (`space.db`, attachments, exports, Pi sessions under `assistant/pi/`, and wire diagnostics under `assistant/wire/`).
 - **AI config root**: `--ai-data-root=<path>` → `NOTEMARK_AI_DATA_ROOT` → `%APPDATA%\com.notemark`
-  Stores only AI preferences and provider profiles (`user-settings.db`), plus cross-space `skills/` and `prompts/`, keeping it compact and easy to back up independently. API keys and secrets live in system secure storage.
+  Stores in-app AI preferences (`user-settings.db`) and shared `skills/` and `prompts/`.
+- **Pi agent directory** (`PI_CODING_AGENT_DIR` → `~/.pi/agent`)
+  Pi stores provider and model definitions in `models.json`, API keys and OAuth credentials in `auth.json`, and model defaults, thinking level and compaction settings in `settings.json`. Reload the settings page to pick up changes from the Pi CLI.
 
 ### Getting Started
 

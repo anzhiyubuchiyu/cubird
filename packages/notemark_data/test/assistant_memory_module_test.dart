@@ -25,7 +25,8 @@ void main() {
         conversationId: 'c1',
         kind: AssistantMemoryKind.fact,
         module: '',
-        text: '第一条记忆',
+        title: '第一条记忆',
+        body: '第一条记忆',
         createdMs: 1,
       ),
     );
@@ -35,7 +36,8 @@ void main() {
         conversationId: 'c1',
         kind: AssistantMemoryKind.fact,
         module: '',
-        text: '第二条记忆',
+        title: '第二条记忆',
+        body: '第二条记忆',
         createdMs: 2,
       ),
     );
@@ -132,18 +134,18 @@ void main() {
       nowMs: 10,
     );
     await modules.assignMessage('m1', '待处理');
-    expect((await memories.read('m1'))!.manualAssignment, isTrue);
+    expect((await memories.read('m1'))!.manualModule, isTrue);
 
     await modules.flatten('待处理');
     final AssistantMemoryRecord flattened = (await memories.read('m1'))!;
     expect(flattened.module, '');
-    expect(flattened.manualAssignment, isFalse);
+    expect(flattened.manualModule, isFalse);
 
     await modules.assignMessage('m1', '待处理');
     await modules.delete(module.id, '待处理', nowMs: 20);
     final AssistantMemoryRecord deleted = (await memories.read('m1'))!;
     expect(deleted.module, '');
-    expect(deleted.manualAssignment, isFalse);
+    expect(deleted.manualModule, isFalse);
   });
 
   test('模块 payload 读写项目归属与说明，listForProject 按项目筛选并按路径排序', () async {
@@ -191,7 +193,8 @@ void main() {
         conversationId: 'c1',
         kind: AssistantMemoryKind.fact,
         module: '研发',
-        text: '项目一记忆',
+        title: '项目一记忆',
+        body: '项目一记忆',
         createdMs: 3,
         projectId: 'p1',
       ),
@@ -202,7 +205,8 @@ void main() {
         conversationId: 'c2',
         kind: AssistantMemoryKind.fact,
         module: '研发',
-        text: '项目二记忆',
+        title: '项目二记忆',
+        body: '项目二记忆',
         createdMs: 4,
         projectId: 'p2',
       ),
@@ -230,7 +234,8 @@ void main() {
         conversationId: 'c1',
         kind: AssistantMemoryKind.fact,
         module: '研发',
-        text: '保留归属',
+        title: '保留归属',
+        body: '保留归属',
         createdMs: 3,
         projectId: 'p1',
       ),

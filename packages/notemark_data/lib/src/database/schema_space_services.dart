@@ -205,7 +205,7 @@ CREATE TABLE IF NOT EXISTS assistant_agent_runs (
   '''
 CREATE INDEX IF NOT EXISTS assistant_agent_runs_conversation
   ON assistant_agent_runs(conversation_id)''',
-  // ── 记忆（2 表）──────────────────────────────────────────────────────
+  // ── 记忆系统 ──────────────────────────────────────────────────────────
   '''
 CREATE TABLE IF NOT EXISTS learning_objects (
   kind TEXT NOT NULL CHECK(kind IN ('content','collection','author')),
@@ -221,19 +221,197 @@ CREATE TABLE IF NOT EXISTS learning_objects (
 CREATE INDEX IF NOT EXISTS learning_feed_idx
   ON learning_objects(kind, deleted, updated_ms DESC, id)''',
   '''
-CREATE TABLE IF NOT EXISTS learning_records (
+CREATE TABLE IF NOT EXISTS memories (
   id TEXT PRIMARY KEY,
-  content_id TEXT NOT NULL,
-  user_id TEXT NOT NULL,
-  parent_id TEXT,
-  shared INTEGER NOT NULL DEFAULT 0,
-  deleted INTEGER NOT NULL DEFAULT 0,
+  scope TEXT NOT NULL CHECK(scope IN ('global','project','conversation')),
+  project_id TEXT NOT NULL DEFAULT '',
+  module_path TEXT NOT NULL DEFAULT '',
+  conversation_id TEXT NOT NULL DEFAULT '',
+  turn_id TEXT NOT NULL DEFAULT '',
+  source_msg_start INTEGER,
+  source_msg_end INTEGER,
+  kind TEXT NOT NULL CHECK(kind IN (
+    'fact','preference','decision','lesson','constraint','handoff'
+  )),
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  raw_quote TEXT NOT NULL DEFAULT '',
+  valid_from_ms INTEGER NOT NULL,
+  invalid_at_ms INTEGER,
+  supersedes_id TEXT REFERENCES memories(id) ON DELETE SET NULL,
+  superseded_by_id TEXT REFERENCES memories(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN (
+    'active','superseded','conflicted','archived'
+  )),
+  origin TEXT NOT NULL CHECK(origin IN (
+    'user_explicit','distilled','consolidated','manual_ui'
+  )),
+  confidence REAL NOT NULL DEFAULT 1.0 CHECK(confidence >= 0.0 AND confidence <= 1.0),
+  proof_count INTEGER NOT NULL DEFAULT 1,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  manual_module INTEGER NOT NULL DEFAULT 0,
+  access_count INTEGER NOT NULL DEFAULT 0,
+  last_accessed_ms INTEGER,
+  dedup_hash TEXT NOT NULL DEFAULT '',
   created_ms INTEGER NOT NULL,
-  payload TEXT NOT NULL CHECK(json_valid(payload))
+  updated_ms INTEGER NOT NULL
 )''',
   '''
-CREATE INDEX IF NOT EXISTS learning_records_content_idx
-  ON learning_records(content_id, created_ms DESC, id)''',
+CREATE INDEX IF NOT EXISTS memories_scope_active_idx
+  ON memories(project_id, status, invalid_at_ms, pinned DESC, updated_ms DESC)''',
+  '''
+CREATE INDEX IF NOT EXISTS memories_conversation_idx
+  ON memories(conversation_id, created_ms DESC)''',
+  '''
+CREATE INDEX IF NOT EXISTS memories_module_idx
+  ON memories(project_id, module_path, status)''',
+  '''
+CREATE INDEX IF NOT EXISTS memories_dedup_idx
+  ON memories(project_id, dedup_hash, invalid_at_ms)''',
+  '''
+CREATE TABLE IF NOT EXISTS memory_entities (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL DEFAULT '',
+  canonical_key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  aliases_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(aliases_json)),
+  entity_type TEXT NOT NULL DEFAULT 'concept',
+  created_ms INTEGER NOT NULL,
+  updated_ms INTEGER NOT NULL,
+  UNIQUE(project_id, canonical_key)
+)''',
+  '''
+CREATE TABLE IF NOT EXISTS memory_entity_links (
+  memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+  entity_id TEXT NOT NULL REFERENCES memory_entities(id) ON DELETE CASCADE,
+  PRIMARY KEY(memory_id, entity_id)
+)''',
+  '''
+CREATE INDEX IF NOT EXISTS memory_entity_links_entity_idx
+  ON memory_entity_links(entity_id, memory_id)''',
+  '''
+CREATE TABLE IF NOT EXISTS memory_object_refs (
+  memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+  ref_id TEXT NOT NULL,
+  ref_kind TEXT NOT NULL CHECK(ref_kind IN ('code','symbol','doc')),
+  ref_state TEXT NOT NULL DEFAULT 'valid' CHECK(ref_state IN ('valid','stale','missing')),
+  content_hash TEXT NOT NULL DEFAULT '',
+  checked_ms INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(memory_id, ref_id)
+)''',
+  '''
+CREATE INDEX IF NOT EXISTS memory_object_refs_lookup_idx
+  ON memory_object_refs(ref_id, ref_state, memory_id)''',
+  '''
+CREATE TABLE IF NOT EXISTS memory_edges (
+  from_id TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  relation TEXT NOT NULL CHECK(relation IN (
+    'supersedes','contradicts','supports','derived_from',
+    'mentions','co_occurs','about_object','relates_to'
+  )),
+  project_id TEXT NOT NULL DEFAULT '',
+  weight REAL NOT NULL DEFAULT 1.0,
+  created_ms INTEGER NOT NULL,
+  PRIMARY KEY(from_id, to_id, relation)
+)''',
+  '''
+CREATE INDEX IF NOT EXISTS memory_edges_to_idx
+  ON memory_edges(to_id, relation)''',
+  '''
+CREATE INDEX IF NOT EXISTS memory_edges_project_idx
+  ON memory_edges(project_id, relation)''',
+  '''
+CREATE TABLE IF NOT EXISTS memory_pages (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  slug TEXT NOT NULL,
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  body_md TEXT NOT NULL DEFAULT '',
+  source_memory_ids TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(source_memory_ids)),
+  user_edited INTEGER NOT NULL DEFAULT 0,
+  version INTEGER NOT NULL DEFAULT 1,
+  updated_ms INTEGER NOT NULL,
+  UNIQUE(project_id, slug)
+)''',
+  '''
+CREATE TABLE IF NOT EXISTS memory_proposals (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL CHECK(kind IN (
+    'merge','delete','archive','resolve_conflict','promote_constraint','update_page','stale_ref'
+  )),
+  target_ids_json TEXT NOT NULL CHECK(json_valid(target_ids_json)),
+  proposed_payload TEXT NOT NULL CHECK(json_valid(proposed_payload)),
+  evidence TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','dismissed')),
+  created_ms INTEGER NOT NULL,
+  resolved_ms INTEGER
+)''',
+  '''
+CREATE INDEX IF NOT EXISTS memory_proposals_pending_idx
+  ON memory_proposals(project_id, status, created_ms DESC)''',
+  '''
+CREATE TABLE IF NOT EXISTS memory_vectors (
+  memory_id TEXT PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE,
+  model_id TEXT NOT NULL,
+  dims INTEGER NOT NULL,
+  vector BLOB NOT NULL,
+  content_hash TEXT NOT NULL,
+  updated_ms INTEGER NOT NULL
+)''',
+  '''
+CREATE TABLE IF NOT EXISTS memory_distill_state (
+  conversation_id TEXT PRIMARY KEY,
+  last_distilled_position INTEGER NOT NULL DEFAULT -1,
+  last_distilled_ms INTEGER NOT NULL DEFAULT 0,
+  last_reason TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'idle' CHECK(status IN ('idle','running','failed')),
+  last_error TEXT NOT NULL DEFAULT ''
+)''',
+  '''
+CREATE VIEW IF NOT EXISTS memory_fts_src AS
+SELECT
+  m.rowid AS id,
+  m.title AS title,
+  m.summary AS summary,
+  m.body AS body,
+  m.module_path AS module_path,
+  COALESCE((
+    SELECT group_concat(e.name, ' ')
+    FROM memory_entity_links l
+    JOIN memory_entities e ON e.id = l.entity_id
+    WHERE l.memory_id = m.id
+  ), '') AS entities_text,
+  COALESCE((
+    SELECT group_concat(r.ref_id, ' ')
+    FROM memory_object_refs r
+    WHERE r.memory_id = m.id
+  ), '') AS refs_text
+FROM memories m
+WHERE m.status != 'archived' ''',
+  '''
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+  title,
+  summary,
+  body,
+  module_path,
+  entities_text,
+  refs_text,
+  tokenize='unicode61 remove_diacritics 2'
+)''',
+  '''
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts_trigram USING fts5(
+  title,
+  summary,
+  body,
+  module_path,
+  entities_text,
+  refs_text,
+  tokenize='trigram'
+)''',
   // ── 项目（1 表）──────────────────────────────────────────────────────
   '''
 CREATE TABLE IF NOT EXISTS project_rows (

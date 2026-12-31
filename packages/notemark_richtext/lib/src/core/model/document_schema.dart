@@ -38,7 +38,25 @@ class DocumentSchema {
     }
     return document
         .copyWith(blocks: PersistentBlockList(normalized))
-        .ensureTrailingBlankParagraph();
+        // 首行是唯一一张图片时，图片下方就是末尾空行；在这里回车必须能继续
+        // 起新行（例如先空一行再写图注），不能把用户敲出的尾部空行收回去。
+        // 其他纯文本文档仍维持「末尾只留一个可落点空行」的约定。
+        .ensureTrailingBlankParagraph(
+          collapseExtra: !_isSingleLeadingImageDocument(normalized),
+        );
+  }
+
+  static bool _isSingleLeadingImageDocument(List<BlockNode> blocks) {
+    if (blocks.isEmpty || blocks.first is! ImageBlockNode) {
+      return false;
+    }
+    int images = 0;
+    for (final BlockNode block in blocks) {
+      if (block is ImageBlockNode && ++images > 1) {
+        return false;
+      }
+    }
+    return images == 1;
   }
 
   void validate(RichTextDocument document) {

@@ -27,12 +27,17 @@ class NotemarkSelectionBackdrop extends StatefulWidget {
     super.key,
     required this.child,
     this.repaint,
+    this.enabled = true,
   });
 
   final Widget child;
 
   /// 选区变化信号；不传时用外层 [SelectionHighlightScope] 的信号。
   final Listenable? repaint;
+
+  /// 为 false 时保留子树结构但跳过绘制：表格跨格整格选中时底色已由格子
+  /// 容器铺好，这里跳过字形选区，避免两层高亮重合闪烁。
+  final bool enabled;
 
   @override
   State<NotemarkSelectionBackdrop> createState() =>
@@ -53,6 +58,7 @@ class _NotemarkSelectionBackdropState extends State<NotemarkSelectionBackdrop> {
         color: AppSelectionStyle.blockSurfaceFill(context),
         resolveRoot: _resolveRoot,
         repaint: widget.repaint ?? SelectionHighlightScope.of(context),
+        enabled: widget.enabled,
       ),
       child: KeyedSubtree(key: _content, child: widget.child),
     );
@@ -82,15 +88,18 @@ class _SelectionBackdropPainter extends CustomPainter {
     required this.color,
     required this.resolveRoot,
     required super.repaint,
+    this.enabled = true,
   });
 
   final Color color;
   final RenderBox? Function() resolveRoot;
+  final bool enabled;
 
   final Paint _paint = Paint()..style = PaintingStyle.fill;
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (!enabled) return;
     final RenderBox? root = resolveRoot();
     if (root == null || !root.attached || !root.hasSize) return;
     final List<RenderParagraph> paragraphs = <RenderParagraph>[];
@@ -151,5 +160,7 @@ class _SelectionBackdropPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SelectionBackdropPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.resolveRoot != resolveRoot;
+      oldDelegate.color != color ||
+      oldDelegate.enabled != enabled ||
+      oldDelegate.resolveRoot != resolveRoot;
 }

@@ -41,7 +41,7 @@ test('Pi 会话尚在启动时撤权，首个模型请求也使用收紧后的�
       config: configFor(provider.baseUrl), builtinTools: ['read', 'write'],
       request: { model: 'fixture', systemPrompt: '笔记可写', maxTokens: 128, messages: [],
         tools: ['read_note', 'write_note', 'codebase_search_graph'].map(toolOf) },
-      input: { text: '检查权限', images: [] }, maxTurns: 4,
+      input: { text: '检查权限', images: [] },
     }, createHostRecorder());
     await host.control({ action: 'toolPermissions', builtinTools: ['read'],
       disabledHostTools: ['write_note'], prompts: { opening: '仅可读笔记' } });
@@ -70,7 +70,7 @@ test('运行中撤权：下一次供应商请求立即换提示词和工具，�
     config: configFor(provider.baseUrl), builtinTools: ['read', 'write'],
     request: { model: 'fixture', systemPrompt: '笔记可写', maxTokens: 128, messages: [],
       tools: ['read_note', 'write_note', 'team.create_task', 'codebase_search_graph', 'terminal_open'].map(toolOf) },
-    input: { text: '检查权限', images: [] }, maxTurns: 4,
+    input: { text: '检查权限', images: [] },
   };
   try {
     const { error } = await runOnce(host, payload, { host: async (method, ...args) => {
@@ -126,7 +126,6 @@ test('点号工具名映射为合法 function name，宿主与事件仍用原名
         tools: [toolOf('team.send')],
       },
       input: { text: '发消息', images: [] },
-      maxTurns: 4,
     }, recorder);
     assert.equal(error, undefined, `运行不应失败：${error?.message}`);
 
@@ -197,7 +196,6 @@ test('多个原名映射到同一合法名时追加哈希，调用互不串位',
         tools: [toolOf('a.b'), toolOf('a_b')],
       },
       input: { text: '调用', images: [] },
-      maxTurns: 4,
     }, recorder);
     assert.equal(error, undefined, `运行不应失败：${error?.message}`);
     const names = (provider.requests[0].body.tools || []).map(tool => tool.function?.name ?? tool.name);

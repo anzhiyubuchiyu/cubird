@@ -34,12 +34,18 @@ export function normalizeBaseUrl(baseUrl, api) {
 
 /** 解析宿主配置为 Pi provider 注册信息。 */
 export function providerFor(config) {
-  const api = config.providerId === 'chatgpt'
-    ? 'openai-codex-responses'
-    : API_BY_PROTOCOL[config.protocol];
+  const rawProviderId = String(config.providerId || '').trim();
+  const explicitApi = String(config.api || '').trim();
+  const api = explicitApi
+    || ((rawProviderId === 'chatgpt' || rawProviderId === 'openai-codex')
+      ? 'openai-codex-responses'
+      : API_BY_PROTOCOL[config.protocol]);
   if (!api) { throw new Error(`Unsupported AI protocol: ${config.protocol}`); }
+  const providerId = rawProviderId && rawProviderId !== 'custom' && rawProviderId !== 'chatgpt'
+    ? rawProviderId
+    : (rawProviderId === 'chatgpt' ? 'openai-codex' : PROVIDER_ID);
   const baseUrl = normalizeBaseUrl(config.baseUrl || DEFAULT_BASE_URL[api] || '', api);
-  return { api, providerId: PROVIDER_ID, baseUrl };
+  return { api, providerId, baseUrl };
 }
 
 export function thinkingLevelOf(value) {

@@ -115,7 +115,6 @@ function startRun(harness, workspace, provider, conversationId, text) {
       config: configFor(provider.baseUrl),
       request: { model: 'fixture', systemPrompt: '提示', tools: hostTools, messages: [] },
       input: { text, images: [] },
-      maxTurns: 2,
       mcp: mcpDirect,
     },
   });
@@ -145,7 +144,6 @@ test('多轮同输入下 项目认知 工具不会被报成已移除，也不会
         config: configFor(provider.baseUrl),
         request: { model: 'fixture', systemPrompt: '提示', tools: hostTools, messages: [] },
         input: { text: '第二轮', images: [] },
-        maxTurns: 2,
         mcp: mcpDirect,
       },
     });

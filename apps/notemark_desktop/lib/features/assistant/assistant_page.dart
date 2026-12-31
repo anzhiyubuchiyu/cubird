@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
@@ -32,20 +33,18 @@ import 'assistant_composer_capsule.dart';
 import 'assistant_model_menu.dart';
 import 'assistant_slash_menu.dart';
 import 'assistant_service.dart';
-import 'assistant_settings_dialogs.dart';
 import 'assistant_turn_runner.dart';
 import 'assistant_user_question_dialog.dart';
 import 'assistant_worklist_card.dart';
 import '../workbench/workbench_controller.dart';
+import '../settings/ai_provider_editor_page.dart';
 import '../settings/ai_settings_page.dart';
 import '../settings/settings_page.dart';
 
-import 'assistant_preferences_dialog.dart';
-
 import 'assistant_permission_panel.dart';
 
-/// 达到运行轮次上限时的界面提示：本轮被截断，已生成的内容与记录照常保留。
-const String _turnLimitTruncatedNotice = '本轮达到运行轮次上限，已停止；已生成的内容与工具记录已保留。';
+/// 提前收尾时的默认提示：已生成的内容与记录照常保留。
+const String _earlyStopFallbackNotice = '本轮已提前停止；已生成的内容与工具记录已保留。';
 
 /// 只有思考、没有正文时的提示：思考已保留，但本轮没有可读回答。
 const String _noAnswerTruncatedNotice = '本轮只产出了思考，没有正文；思考与工具记录已保留。';
@@ -251,8 +250,6 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
   int _teamRefreshGeneration = 0;
   bool _teamRefreshDirty = false;
 
-  /// 本帧是否已安排流式刷新，避免同一帧内重复调度。
-  String _instructions = AssistantService.defaultSystemPrompt;
   String? _error;
 
   /// 进行中引导/排队待发送项（只读快照，由 service 流驱动刷新）。
@@ -482,7 +479,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
     _cancellation = null;
     final String? notice = outcome.stoppedEarly
         ? (outcome.stopReason.isEmpty
-              ? _turnLimitTruncatedNotice
+              ? _earlyStopFallbackNotice
               : _earlyStopNotice(outcome.stopReason, kind: outcome.stopKind))
         : outcome.runError;
     setState(() {
@@ -592,7 +589,6 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
               .then<bool>((_) => true)
               .catchError((Object _) => false);
     final AiProviderConfig config;
-    final String instructions;
     final List<AssistantConversation> conversations;
     List<AssistantMessage>? firstMessages;
     bool firstSubAgentsRestored = false;
@@ -612,7 +608,6 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
       final AssistantSettingsSnapshot settings =
           results[0]! as AssistantSettingsSnapshot;
       config = settings.config;
-      instructions = settings.instructions;
       conversations = results[1]! as List<AssistantConversation>;
       if (prefetchedMessages != null) {
         firstMessages = results[2] as List<AssistantMessage>?;
@@ -634,7 +629,6 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
     }
     setState(() {
       _config = config;
-      _instructions = instructions;
       _conversations = conversations;
       _loading = requestedId != null || conversations.isNotEmpty;
     });
@@ -1611,7 +1605,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
         // 轮次上限与重复调用保护只是截断本轮：正文与历史保持原样，
         // 结束原因作为系统提示落库，重启后仍能看到。
         final String notice = outcome.stopReason.isEmpty
-            ? _turnLimitTruncatedNotice
+            ? _earlyStopFallbackNotice
             : _earlyStopNotice(outcome.stopReason, kind: outcome.stopKind);
         final bool recorded = await _persistErrorNotice(
           spaceId,
@@ -1648,15 +1642,13 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
             ref.read(appSettingsProvider).value?.notificationsEnabled ?? true,
       );
     } catch (error) {
-      final bool truncated = isAssistantTurnLimitStop(error);
-      final String notice = truncated ? _turnLimitTruncatedNotice : '$error';
+      final String notice = '$error';
       // 失败原因作为系统提示落库：重启应用后仍在，不再只剩一条用户消息。
       final bool recorded = await _persistErrorNotice(
         spaceId,
         conversationId,
         notice,
         now,
-        truncated: truncated,
       );
       if (mounted) {
         setState(() {
@@ -2400,22 +2392,12 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
     );
   }
 
-  Future<void> _openPreferences() async {
-    final AiProviderConfig? config = _config;
-    if (config == null) return;
-    final AiProviderConfig? updated =
-        await showNotemarkDialog<AiProviderConfig>(
-          context: context,
-          builder: (BuildContext context) =>
-              AssistantPreferencesDialog(config: config),
-        );
-    if (updated != null) {
-      await ref
-          .read(assistantServiceProvider)
-          .saveConfigForConversation(_spaceId ?? '', _conversationId, updated);
-      if (mounted) setState(() => _config = updated);
-    }
-  }
+  /// 偏好入口统一收口到「设置 › AI › 会话」，避免与旧弹窗形成两处编辑入口。
+  Future<void> _openPreferences() => showNotemarkSettingsDialog(
+    context,
+    section: SettingsSection.ai,
+    aiTab: AiSettingsTab.session,
+  );
 
   /// 关闭输入区的模型弹层。
   void _closeModelMenu() => _modelMenu.close();
@@ -2534,41 +2516,113 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
     }
   }
 
-  /// 从模型弹层打开完整模型设置；保存后同步配置与系统提示词。
+  /// 从模型弹层打开 Pi 原生供应商编辑页；保存或删除后同步会话模型配置。
   Future<void> _openModelSettingsFromMenu() async {
     _closeModelMenu();
     final AiProviderConfig? config = _config;
     if (config == null) return;
-    final ({AiProviderConfig config, String instructions})? result =
-        await showNotemarkDialog<
-          ({AiProviderConfig config, String instructions})
-        >(
-          context: context,
-          builder: (BuildContext context) => AssistantProviderSettingsDialog(
-            config: config,
-            instructions: _instructions,
-            service: ref.read(assistantServiceProvider),
-          ),
-        );
-    if (result == null || !mounted) return;
     final AssistantService service = ref.read(assistantServiceProvider);
+    final PiProviderConfigSnapshot snapshot;
     try {
-      await ref
-          .read(assistantServiceProvider)
-          .saveConfigForConversation(
-            _spaceId ?? '',
-            _conversationId,
-            result.config,
-          );
-      await service.saveInstructions(result.instructions);
-      if (!mounted) return;
-      setState(() {
-        _config = result.config;
-        _instructions = result.instructions;
-      });
+      snapshot = await service.loadPiProviderSnapshot();
     } on Object catch (error) {
       if (!mounted) return;
-      NotemarkToast.show(context, '保存模型设置失败：$error', tone: NotemarkTone.danger);
+      NotemarkToast.show(context, '读取模型配置失败：$error', tone: NotemarkTone.danger);
+      return;
+    }
+    if (!mounted) return;
+    final String providerId = config.providerId.trim();
+    final PiResolvedProvider? resolved = providerId.isEmpty
+        ? null
+        : snapshot.resolvedProviders
+              .where((PiResolvedProvider item) => item.id == providerId)
+              .firstOrNull;
+    final String? editingId = resolved?.id;
+    final String initialApiKey =
+        (editingId == null ||
+            resolved?.authSource == PiAuthSource.authJsonOAuth)
+        ? ''
+        : snapshot.rawApiKeyFor(editingId);
+    final PiAuthSource authSource = editingId == null
+        ? PiAuthSource.none
+        : snapshot.authSourceFor(editingId);
+    final bool canDelete =
+        editingId != null &&
+        (snapshot.providers.containsKey(editingId) ||
+            (snapshot.auth[editingId]?.isApiKey ?? false));
+    final String? outcome = await showNotemarkDialog<String>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.32),
+      builder: (BuildContext dialogContext) {
+        final ThemeData theme = Theme.of(dialogContext);
+        final NotemarkSurfaces surfaces = dialogContext.surfaces;
+        final Size screen = MediaQuery.sizeOf(dialogContext);
+        final double width = math.min(screen.width - AppSpacing.xxl, 960);
+        final double height = math.min(screen.height - AppSpacing.xxl, 760);
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: const EdgeInsets.all(AppSpacing.lg),
+          child: SizedBox(
+            width: width,
+            height: height,
+            child: Material(
+              color: surfaces.raised,
+              borderRadius: BorderRadius.circular(AppRadius.xl),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadius.xl),
+                  border: Border.all(
+                    color: theme.colorScheme.onSurface.withValues(
+                      alpha: theme.brightness == Brightness.light ? 0.07 : 0.08,
+                    ),
+                  ),
+                  color: surfaces.raised,
+                  boxShadow: surfaces.popoverShadow,
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: AiProviderEditorPage(
+                  key: ValueKey<String>(
+                    'ai-provider-editor-${editingId ?? 'new'}',
+                  ),
+                  service: service,
+                  provider: resolved?.entry,
+                  resolved: resolved,
+                  initialApiKey: initialApiKey,
+                  authSource: authSource,
+                  canDelete: canDelete,
+                  onCancel: () => Navigator.of(dialogContext).pop(),
+                  onDeleted: () => Navigator.of(dialogContext).pop('deleted'),
+                  onSaved: () => Navigator.of(dialogContext).pop('saved'),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (outcome == null || !mounted) return;
+    try {
+      final AiProviderConfig refreshed = await service.configForConversation(
+        _spaceId ?? '',
+        _conversationId,
+      );
+      final List<AiProviderProfile> profiles =
+          service.cachedProviderProfiles ?? const <AiProviderProfile>[];
+      if (!mounted) return;
+      setState(() {
+        _config = refreshed;
+        _modelProfiles = profiles;
+      });
+      unawaited(_loadModelProfiles());
+      NotemarkToast.show(
+        context,
+        outcome == 'deleted' ? 'Pi 供应商已删除' : 'Pi 配置已保存',
+        tone: NotemarkTone.success,
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      NotemarkToast.show(context, '刷新模型配置失败：$error', tone: NotemarkTone.danger);
     }
   }
 
@@ -2620,14 +2674,10 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
           final String? conversationId = _conversationId;
           if (spaceId != null && conversationId != null) {
             // 会话已打开：按该会话选择的档案与档位重新解析，避免全局当前使用
-            // 或其他会话的改动影响本会话；同时带上最新的全局偏好。
-            setState(() => _instructions = settings.instructions);
+            // 或其他会话的改动影响本会话。
             unawaited(_applyConversationModel(spaceId, conversationId));
           } else {
-            setState(() {
-              _config = settings.config;
-              _instructions = settings.instructions;
-            });
+            setState(() => _config = settings.config);
           }
         }
       },

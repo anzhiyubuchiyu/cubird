@@ -52,7 +52,6 @@ class _StreamingGateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -180,6 +179,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _Storage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
       onRunningChanged: (String conversationId, bool running) =>
           reportRunning?.call(conversationId, running),
     );

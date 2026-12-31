@@ -35,7 +35,6 @@ class _QueueGateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -88,7 +87,11 @@ void main() {
     root = Directory.systemTemp.createTempSync('notemark_turn_queue_');
     paths = NotemarkV2PathsImpl(root.path);
     storage = _Storage();
-    service = AssistantService(paths: paths, secureStorage: storage);
+    service = AssistantService(
+      paths: paths,
+      secureStorage: storage,
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
+    );
     final NotemarkDatabase database = NotemarkDatabase.openSpace(
       paths.databaseFile(spaceId),
     );

@@ -73,6 +73,9 @@ extension _EditorToolActions on _NotemarkRichTextEditorState {
         cellHasSelection: cell == null ? null : cellText.isNotEmpty,
         multiCell: tableText != null,
       ),
+      // 点击菜单外收起时连同选区一起清掉：菜单浮层吃掉了这次点击，
+      // 正文自己收不到。
+      onOutsideTap: _clearSelectionForMenuDismiss,
     );
     if (!_isCurrent(session) || action == null) {
       return;
@@ -1510,11 +1513,7 @@ extension _EditorToolActions on _NotemarkRichTextEditorState {
     widget.controller.executeCommand(SetFrontmatterCommand(result));
   }
 
-  Widget buildRichCodeBlock(
-    ThemeData theme,
-    CodeBlockNode block, {
-    bool selected = false,
-  }) {
+  Widget buildRichCodeBlock(ThemeData theme, CodeBlockNode block) {
     final TextEditingController controller = _textControllerFor(
       block.id,
       block.code,
@@ -1582,17 +1581,10 @@ extension _EditorToolActions on _NotemarkRichTextEditorState {
       margin: const EdgeInsets.symmetric(vertical: 6),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        // 整块落在选区里时，底色直接换成「选区色落在页面表面上」的不透明
-        // 结果：工具条、内边距与代码区一起变色，不留白边，也不会与字形上的
-        // 原生选区重复叠加而深浅不一。
-        color: selected
-            ? AppSelectionStyle.blockSurfaceFill(context)
-            : theme.colorScheme.surfaceContainerHighest.withValues(alpha: .45),
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: .45),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: selected
-              ? AppSelectionStyle.blockBorder(context)
-              : theme.colorScheme.outlineVariant.withValues(alpha: .6),
+          color: theme.colorScheme.outlineVariant.withValues(alpha: .6),
         ),
       ),
       child: Column(

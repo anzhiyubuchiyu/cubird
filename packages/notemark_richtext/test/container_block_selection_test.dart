@@ -6,9 +6,10 @@ import 'package:notemark_richtext/notemark_richtext.dart';
 
 /// 容器块（表格、代码块）在文档选区里的行为。
 ///
-/// 两者都是自带背景与边框的容器：只要选区碰到就整块选中，鼠标停在块内任意
-/// 位置结果相同，从下往上与从上往下一致。选中只换颜色，不改变布局尺寸，
-/// 页面与块内内容不会跟着挪位。
+/// 两者都按整体参与文档选区：只要选区碰到就整块选中，鼠标停在块内任意
+/// 位置结果相同，从下往上与从上而下一致，选中不改变布局尺寸。表格是整块
+/// 选区单元，容器会铺满选中底色；代码块只按字形绘制行内选区，容器保持原
+/// 有底色与边框。
 
 TableModel _twoByTwo() => TableModel(
   rows: <List<TableCell>>[
@@ -110,7 +111,7 @@ double? _containerBorderWidth(WidgetTester tester, Finder field) {
 }
 
 void main() {
-  testWidgets('拖选经过代码块时整块选中，与表格一致', (WidgetTester tester) async {
+  testWidgets('拖选经过代码块时整块纳入选区，容器保持原底色', (WidgetTester tester) async {
     final NotemarkRichTextController controller = await _pump(tester, <BlockNode>[
       TextBlockNode(
         id: 'p0',
@@ -147,8 +148,8 @@ void main() {
     );
     expect(
       _containerFilled(tester, fields.at(1)),
-      isTrue,
-      reason: '代码块容器铺满选中底色',
+      isFalse,
+      reason: '代码块不使用整块选中底色，选区按字形以行内效果绘制',
     );
   });
 
@@ -277,9 +278,39 @@ void main() {
     );
     await tester.pumpAndSettle();
     final List<Rect> after = measure();
-    expect(_containerFilled(tester, fields.at(1)), isTrue);
+    expect(
+      _containerFilled(tester, fields.at(1)),
+      isFalse,
+      reason: '代码块在文档选区里仍保持原底色，只绘制行内字形选区',
+    );
     for (int i = 0; i < before.length; i++) {
       expect(after[i], before[i], reason: '第 $i 个输入区不应因选中而位移');
     }
+  });
+
+  testWidgets('代码块内选中全部文本时保持行内效果，容器不铺整块底色', (
+    WidgetTester tester,
+  ) async {
+    final NotemarkRichTextController controller = await _pump(tester, <BlockNode>[
+      const CodeBlockNode(id: 'code', code: _code),
+    ]);
+    final Finder field = find.byType(TextField).first;
+    controller.setSelection(
+      const DocumentSelection(
+        DocumentPosition(0, 0),
+        DocumentPosition(0, _code.length),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      controller.selectedText(),
+      _code,
+      reason: '整段代码进入选区',
+    );
+    expect(
+      _containerFilled(tester, field),
+      isFalse,
+      reason: '选中全部代码仍按行内字形绘制选区，容器保持原底色',
+    );
   });
 }

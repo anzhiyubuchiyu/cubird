@@ -36,7 +36,9 @@ void main() {
       conversationId: conversation,
       kind: AssistantMemoryKind.fact,
       module: module,
-      text: text,
+      title: deriveMemoryTitle(text),
+      summary: deriveMemorySummary(text),
+      body: text,
       createdMs: 1,
       projectId: project,
       turnId: turn,
@@ -55,9 +57,13 @@ void main() {
 
   /// 某会话（含子代理子会话）绑定的记忆 id，用于断言删除范围。
   Future<Set<String>> sessionMemoryIds(String session) async => <String>{
-    for (final AssistantMemoryRecord record
-        in await store.search(query: '', conversationId: session, limit: -1))
-      record.id,
+    for (final AssistantMemorySearchMatch match
+        in await store.searchMatches(
+          query: '',
+          conversationId: session,
+          limit: 1000,
+        ))
+      match.record.id,
   };
 
   test('删除会话只清理它自己与子代理子会话的记忆，其它会话保留', () async {
@@ -151,10 +157,10 @@ void main() {
     await save('a-sub', conversation: 'A--sub--sub-1');
     await save('b-main', conversation: 'B');
 
-    final List<AssistantMemoryRecord> scoped = await store.search(
+    final List<AssistantMemoryRecord> scoped = (await store.searchMatches(
       query: '',
       conversationId: 'A',
-    );
+    )).map((m) => m.record).toList();
     expect(
       scoped.map((AssistantMemoryRecord record) => record.id).toSet(),
       <String>{'a-main', 'a-sub'},

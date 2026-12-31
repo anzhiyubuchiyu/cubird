@@ -105,7 +105,6 @@ function startRun(harness, workspace, provider, conversationId) {
         messages: [],
       },
       input: { text: '在吗', images: [] },
-      maxTurns: 2,
       mcp: mcpDirect,
     },
   });
@@ -145,7 +144,6 @@ test('MCP 工具连接完成后不会在下一次用户请求被误报为新增'
           messages: [],
         },
         input: { text: '再来一次', images: [] },
-        maxTurns: 2,
         mcp: mcpDirect,
       },
     });

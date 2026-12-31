@@ -26,7 +26,6 @@ void main() {
         .runAgent(
           fixtureRequest(),
           executor: executor,
-          maxTurns: 3,
           maxRepeatedCalls: 2,
           session: fixtureSession('cancel'),
           input: fixtureUserInput('取消'),
@@ -54,7 +53,6 @@ void main() {
         .runAgent(
           fixtureRequest(),
           executor: FixtureExecutor(),
-          maxTurns: 2,
           maxRepeatedCalls: 2,
           session: fixtureSession('cancel-resume'),
           cancellation: cancellation,
@@ -67,7 +65,6 @@ void main() {
         .runAgent(
           fixtureRequest(content: '继续'),
           executor: FixtureExecutor(),
-          maxTurns: 2,
           maxRepeatedCalls: 2,
           session: fixtureSession('cancel-resume'),
           input: fixtureUserInput('继续'),

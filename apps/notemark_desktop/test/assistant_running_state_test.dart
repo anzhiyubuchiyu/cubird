@@ -59,7 +59,6 @@ class _CompletingGateway implements AssistantAgentGateway {
     ChatRequest request, {
     required AssistantToolExecutor executor,
     required int maxRepeatedCalls,
-    required int maxTurns,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
     Future<String?> Function(String reply)? finishCheck,
@@ -102,6 +101,7 @@ void main() {
       paths: space.paths,
       secureStorage: _MemorySecureStorage(),
       preferences: _MemoryPreferences(),
+      piGlobalAgentDir: '${space.root.path}${Platform.pathSeparator}pi-agent',
       onRunningChanged: (String id, bool running) => events.add((id, running)),
     );
     addTearDown(service.dispose);
@@ -138,6 +138,7 @@ void main() {
       paths: space.paths,
       secureStorage: _MemorySecureStorage(),
       preferences: _MemoryPreferences(),
+      piGlobalAgentDir: '${space.root.path}${Platform.pathSeparator}pi-agent',
       onRunningChanged: (String id, bool running) => events.add((id, running)),
     );
     addTearDown(service.dispose);

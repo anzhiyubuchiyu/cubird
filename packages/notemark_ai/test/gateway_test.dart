@@ -33,7 +33,6 @@ void main() {
             ],
           ),
           executor: executor,
-          maxTurns: 4,
           maxRepeatedCalls: 2,
           session: const AssistantPiSessionRef(
             conversationId: 'gateway-loop',

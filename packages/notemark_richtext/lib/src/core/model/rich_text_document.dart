@@ -162,21 +162,25 @@ class RichTextDocument {
       block.type == BlockType.paragraph &&
       block.plainText.isEmpty;
 
-  /// 让文档末尾恰好保留一个空段落，作为始终可落点的最后一行。
+  /// 让文档末尾保留空段落，作为始终可落点的最后一行。
   ///
-  /// 连续的尾部空段落彰显为一个：再多也只是一个可落点的空行，不会因为
-  /// 回车叠出多行空白；已经以空段落结尾时原样返回（保留对象身份）；
-  /// 空白文档补成只有一个空段落；其余情况在末尾追加一个空段落。
-  RichTextDocument ensureTrailingBlankParagraph() {
+  /// [collapseExtra] 为 true 时（装载文档）把连续的尾部空段落收成一个：
+  /// 再多也只是一个可落点的空行。为 false 时（编辑命令执行后的 schema 归一）
+  /// 只保证末尾至少有一行空段落，保留用户回车显式新增的空行——否则在末尾
+  /// 空行上回车会被归一吞掉，看起来就是「没法换行」。空白文档补成只有一个
+  /// 空段落；已经以空段落结尾时原样返回（保留对象身份）。
+  RichTextDocument ensureTrailingBlankParagraph({bool collapseExtra = true}) {
     final List<BlockNode> items = blocks.items;
     if (items.isEmpty) {
       return copyWith(blocks: PersistentBlockList.empty());
     }
     int end = items.length;
-    while (end >= 2 &&
-        isTrailingBlankParagraph(items[end - 1]) &&
-        isTrailingBlankParagraph(items[end - 2])) {
-      end -= 1;
+    if (collapseExtra) {
+      while (end >= 2 &&
+          isTrailingBlankParagraph(items[end - 1]) &&
+          isTrailingBlankParagraph(items[end - 2])) {
+        end -= 1;
+      }
     }
     final List<BlockNode> trimmed = end == items.length
         ? items

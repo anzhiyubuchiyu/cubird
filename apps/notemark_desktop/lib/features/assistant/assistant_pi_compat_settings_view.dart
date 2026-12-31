@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:notemark_ai/notemark_ai.dart';
 import 'package:notemark_design_system/notemark_design_system.dart';
 
+import '../settings/ai_display_helpers.dart';
 import 'assistant_service.dart';
 
 /// Pi 兼容的可嵌入设置体，与 MCP、Skill 标签页同级。
@@ -121,8 +122,8 @@ class _AssistantPiCompatSettingsViewState
                 NotemarkSectionHeader(
                   title: 'Pi 兼容',
                   subtitle:
-                      '与 Pi 本身共用同一份全局配置：技能、MCP 服务与全局规则都在这里参与；'
-                      '关闭时只使用本应用自己的目录。',
+                      '供应商配置（models.json / auth.json / settings.json）与全局规则始终与 Pi 共用；'
+                      '以下开关控制 Pi 全局技能、MCP 服务与扩展是否参与本应用会话。',
                   trailing: OutlinedButton.icon(
                     key: const ValueKey<String>('pi-compat-reload'),
                     onPressed: _loading ? null : _load,
@@ -139,7 +140,7 @@ class _AssistantPiCompatSettingsViewState
                           ? '打开后由本应用参与运行的是下列技能、MCP 服务与全局规则；'
                                 '扩展还需逐项授权。'
                           : '关闭时这些技能、MCP 服务与规则都不参与本应用的会话。',
-                      trailing: Switch.adaptive(
+                      trailing: AiCompactSwitch(
                         key: const ValueKey<String>('pi-compat-switch'),
                         value: _compat,
                         onChanged: (bool value) =>
@@ -186,9 +187,10 @@ class _AssistantPiCompatSettingsViewState
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: <Widget>[
-                                const NotemarkIconTile(
-                                  icon: LucideIcon('puzzle'),
-                                  size: 24,
+                                LucideIcon(
+                                  'puzzle',
+                                  size: 16,
+                                  color: scheme.onSurfaceVariant,
                                 ),
                                 const SizedBox(width: AppSpacing.md),
                                 Expanded(

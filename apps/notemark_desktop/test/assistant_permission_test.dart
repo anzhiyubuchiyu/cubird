@@ -22,7 +22,7 @@ void main() {
     final names = availableDesktopTools(config)
         .map((tool) => tool.name)
         .toSet();
-    expect(names, hasLength(67));
+    expect(names, hasLength(69));
     expect(names, hasLength(desktopToolSpecs.length));
     for (final spec in desktopToolSpecs) {
       expect(spec.aliases.intersection(names), isEmpty, reason: spec.name);
@@ -50,8 +50,7 @@ void main() {
         expect(hidden, {
           for (final spec in desktopToolSpecs)
             if (spec.dataAccess == access) spec.name,
-          if (domain == AssistantDataDomain.memory && !write)
-            'write_memory_graph',
+          if (domain == AssistantDataDomain.memory && !write) 'memory_revise',
         }, reason: access.label);
       }
     }
@@ -310,7 +309,8 @@ void main() {
     for (final spec in desktopToolSpecs) {
       if (!spec.mutating ||
           spec.name.startsWith('team.') ||
-          spec.name == 'remember_memory') {
+          spec.name == 'memory_save' ||
+          spec.name == 'memory_revise') {
         continue;
       }
       for (final name in {spec.name, ...spec.aliases}) {
@@ -496,17 +496,19 @@ void main() {
 
     // 记忆库只含记忆与记忆模块。
     for (final String tool in <String>[
-      'read_memory_graph',
-      'search_memory_graph',
-      'list_memory_modules',
+      'memory_search',
+      'memory_get',
+      'memory_timeline',
+      'memory_trace',
+      'memory_pages',
+      'memory_modules',
     ]) {
       expect(access(tool)?.domain, AssistantDataDomain.memory, reason: tool);
       expect(access(tool)?.write, isFalse, reason: tool);
     }
     for (final String tool in <String>[
-      'remember_memory',
-      'write_memory_graph',
-      'initialize_memory_modules',
+      'memory_save',
+      'memory_revise',
     ]) {
       expect(access(tool)?.domain, AssistantDataDomain.memory, reason: tool);
       expect(access(tool)?.write, isTrue, reason: tool);
@@ -598,7 +600,7 @@ void main() {
     expect(jsonDecode(listed), isA<Map<String, dynamic>>());
   });
 
-  test('记忆库写入关闭时 remember_memory 被拒绝', () async {
+  test('记忆库写入关闭时 memory_save 被拒绝', () async {
     final ({Directory root, NotemarkV2PathsImpl paths}) space = createSpace();
     final DesktopToolExecutor executor = DesktopToolExecutor(
       paths: space.paths,
@@ -617,8 +619,8 @@ void main() {
     final String denied = await executor.execute(
       const AssistantToolCall(
         id: 'c1',
-        name: 'remember_memory',
-        argumentsJson: '{"text":"不应写入的记忆"}',
+        name: 'memory_save',
+        argumentsJson: '{"kind":"fact","body":"不应写入的记忆"}',
       ),
     );
     expect(denied, contains('该操作需要「记忆库写入」权限'));

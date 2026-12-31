@@ -136,7 +136,7 @@ void main() {
         conversationId: 'c1',
         turnId: 'turn-1',
         task: '写入记忆',
-        allowedTools: const <String>{'read_todo', 'remember_memory'},
+        allowedTools: const <String>{'read_todo', 'memory_save'},
       ),
       isNull,
     );

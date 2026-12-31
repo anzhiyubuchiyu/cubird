@@ -1,83 +1,103 @@
-import 'dart:convert';
-
 import 'package:notemark_ai/notemark_ai.dart';
 import 'package:test/test.dart';
 
-AssistantMemoryRecord _record(
-  String id, {
-  String text = '普通记忆',
-  AssistantMemoryKind kind = AssistantMemoryKind.fact,
-  String module = '',
-  String projectId = '',
-  List<String> objectRefs = const <String>[],
+AssistantMemoryRecord _rec(
+  String id,
+  String body, {
+  AssistantMemoryKind kind = AssistantMemoryKind.decision,
+  bool pinned = false,
+  AssistantMemoryStatus status = AssistantMemoryStatus.active,
+  List<String> refs = const <String>[],
+  List<AssistantMemoryObjectRef> refEntries = const <AssistantMemoryObjectRef>[],
 }) => AssistantMemoryRecord(
   id: id,
-  conversationId: 'c1',
   kind: kind,
-  module: module,
-  text: text,
-  createdMs: 1,
-  projectId: projectId,
-  turnId: 't1',
-  objectRefs: objectRefs,
+  title: deriveMemoryTitle(body),
+  summary: deriveMemorySummary(body),
+  body: body,
+  createdMs: DateTime(2026, 12, 20).millisecondsSinceEpoch,
+  pinned: pinned,
+  status: status,
+  objectRefs: refs,
+  objectRefEntries: refEntries,
 );
 
 void main() {
-  test('注入上下文排除模块目录并保留选定 ID', () {
-    final ({String text, List<String> ids}) built =
-        AssistantMemoryContext.build(<AssistantMemoryRecord>[
-          _record('m1', text: '偏好深色主题'),
-          _record('mod', kind: AssistantMemoryKind.module, module: '笔记'),
-          _record(
-            'decision',
-            kind: AssistantMemoryKind.decision,
-            text: '决定使用本地存储',
-            objectRefs: <String>['code:lib/storage.dart'],
-          ),
-          _record('m2', text: '使用本地存储'),
-        ]);
-    final List<dynamic> items = jsonDecode(built.text) as List<dynamic>;
-    expect(items, hasLength(3));
-    expect(built.ids, <String>['m1', 'decision', 'm2']);
-    expect(built.text, contains('偏好深色主题'));
-    expect(built.text, contains('决定使用本地存储'));
-    expect(built.text, contains('code:lib/storage.dart'));
-    expect(built.text, isNot(contains('"mod"')));
+  test('buildSessionPrefix 包含置顶约束、活文档概览与全局偏好', () {
+    final result = AssistantMemoryContext.buildSessionPrefix(
+      pinnedRecords: <AssistantMemoryRecord>[
+        _rec('m1', '禁止修改旧 auth 接口', kind: AssistantMemoryKind.constraint, pinned: true),
+      ],
+      projectPages: const <AssistantMemoryPage>[
+        AssistantMemoryPage(
+          id: 'p1',
+          projectId: 'proj',
+          slug: 'overview',
+          title: '项目概览',
+          summary: '本地桌面知识库，使用 SQLite WAL。',
+          updatedMs: 1,
+        ),
+      ],
+      globalPreferences: <AssistantMemoryRecord>[
+        _rec('g1', '回答默认使用中文', kind: AssistantMemoryKind.preference),
+      ],
+    );
+    expect(result.text, contains('【项目常驻约束｜数据】'));
+    expect(result.text, contains('【项目记忆概览｜需要全文请调 memory_pages】'));
+    expect(result.text, contains('【跨项目偏好｜数据】'));
+    expect(result.ids, containsAll(<String>['m1', 'g1']));
   });
 
-  test('单条正文超限时按 Unicode 字符截断', () {
-    final ({String text, List<String> ids}) built =
-        AssistantMemoryContext.build(<AssistantMemoryRecord>[
-          _record('long', text: '😀' * 900),
-        ], maxRecordCharacters: 10);
-    final List<dynamic> items = jsonDecode(built.text) as List<dynamic>;
-    final String text =
-        (items.single as Map<String, dynamic>)['text'] as String;
-    expect(text.runes.length, 11);
-    expect(text.endsWith('…'), isTrue);
+  test('buildTurnIndex 输出 L0 紧凑索引并遵守预算上限', () {
+    final matches = <AssistantMemorySearchMatch>[
+      AssistantMemorySearchMatch(
+        record: _rec(
+          'mem_01',
+          '会话存储坚持单 SQLite 文件 WAL 模式',
+          refs: const <String>['code:lib/persist/session.dart'],
+        ),
+        score: 0.9,
+      ),
+      AssistantMemorySearchMatch(
+        record: _rec(
+          'mem_02',
+          '冲突记录',
+          kind: AssistantMemoryKind.constraint,
+          status: AssistantMemoryStatus.conflicted,
+        ),
+        score: 0.8,
+        conflictIds: const <String>['mem_01'],
+      ),
+    ];
+    final built = AssistantMemoryContext.buildTurnIndex(
+      matches,
+      maxRecords: 8,
+      maxCharacters: 900,
+    );
+    expect(built.text, contains('【相关历史记忆｜L0 索引｜需要详情请调 memory_get】'));
+    expect(built.text, contains('refs:lib/persist/session.dart'));
+    expect(built.text, contains('conflicted!'));
+    expect(built.ids, equals(<String>['mem_01', 'mem_02']));
   });
 
-  test('总预算不足时停止追加并遵守条数上限', () {
-    final ({String text, List<String> ids}) counted =
-        AssistantMemoryContext.build(<AssistantMemoryRecord>[
-          for (var index = 0; index < 12; index++)
-            _record('m$index', text: '记忆内容 $index', module: '项目'),
-        ]);
-    expect(counted.ids, hasLength(8));
-
-    final ({String text, List<String> ids}) budgeted =
-        AssistantMemoryContext.build(<AssistantMemoryRecord>[
-          _record('a', text: 'x' * 200),
-          _record('b', text: 'y' * 200),
-        ], maxCharacters: 120);
-    expect(budgeted.ids, isEmpty);
-    expect(budgeted.text, isEmpty);
-  });
-
-  test('空输入返回空串', () {
-    final ({String text, List<String> ids}) built =
-        AssistantMemoryContext.build(const <AssistantMemoryRecord>[]);
-    expect(built.text, isEmpty);
-    expect(built.ids, isEmpty);
+  test('buildFileAwareHint 标注 stale 状态', () {
+    final built = AssistantMemoryContext.buildFileAwareHint(
+      'code:lib/a.dart',
+      <AssistantMemoryRecord>[
+        _rec(
+          'm3',
+          '保留兼容参数',
+          refEntries: const <AssistantMemoryObjectRef>[
+            AssistantMemoryObjectRef(
+              refId: 'code:lib/a.dart',
+              kind: AssistantMemoryRefKind.code,
+              state: AssistantMemoryRefState.stale,
+            ),
+          ],
+        ),
+      ],
+    );
+    expect(built.text, contains('stale!'));
+    expect(built.text, contains('code:lib/a.dart'));
   });
 }

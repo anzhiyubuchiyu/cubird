@@ -439,6 +439,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: secureStorage,
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
 
     await tester.pumpWidget(

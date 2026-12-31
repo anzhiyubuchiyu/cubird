@@ -108,7 +108,6 @@ function startRun(harness, workspace, provider, conversationId, text) {
         messages: [],
       },
       input: { text, images: [] },
-      maxTurns: 2,
       mcp: mcpWithResources,
     },
   });
@@ -147,7 +146,6 @@ test('带 resources 能力的 MCP 服务不会在下一轮被报成已移除', a
           messages: [],
         },
         input: { text: '第二轮', images: [] },
-        maxTurns: 2,
         mcp: mcpWithResources,
       },
     });

@@ -41,8 +41,8 @@
 | `FileState` / `FileConflict` 来源标记生成 | [concurrency.mjs:71](packages/notemark_pi_worker/src/concurrency.mjs#L71-L84) |
 | 命令执行约定（`commandToolInstruction`） | [command_tool_status.dart:52](packages/notemark_ai/lib/src/command_tool_status.dart#L52-L53)、[assistant_prompt.dart:69](apps/notemark_desktop/lib/features/assistant/assistant_prompt.dart#L69) |
 | 后台任务与持久终端（`backgroundExecutionInstruction` 及单能力分支） | [command_tool_status.dart:68](packages/notemark_ai/lib/src/command_tool_status.dart#L68-L73)、[assistant_prompt.dart:70](apps/notemark_desktop/lib/features/assistant/assistant_prompt.dart#L70-L75) |
-| 运行时记忆保存规则（`_runtimeMemoryInstruction`） | [assistant_service.dart:1864](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L1864-L1866)、[assistant_service.dart:3633](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L3633) |
-| 记忆模块清单（`_memoryModuleInstruction`） | [assistant_service.dart:1869](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L1869-L1874)、[assistant_service.dart:3635](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L3635) |
+| 运行时记忆保存规则（`_runtimeMemoryInstruction`） | [assistant_service.dart:1852](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L1852-L1854)、[assistant_service.dart:3644](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L3644) |
+| 记忆模块清单（`_memoryModuleInstruction`） | [assistant_service.dart:1857](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L1857-L1863)、[assistant_service.dart:6655](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L6655) |
 | 不可用 MCP 与项目认知提示（`_openMcpSession`） | [assistant_service.dart:8165](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L8165-L8176)、[assistant_service.dart:3636](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L3636-L3638) |
 | 项目认知工具指引（`CodebaseProject.guidance`） | [codebase_runtime.dart:291](apps/notemark_desktop/lib/features/assistant/codebase_runtime.dart#L291-L301)、[assistant_service.dart:3639](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L3639-L3646) |
 | 运行时环境事实（`_runtimeContextInstruction`） | [assistant_service.dart:3656](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L3656-L3668) |
@@ -70,7 +70,7 @@
 | `list_tags` / `tag_update` | [assistant_tool_catalog.dart:336](apps/notemark_desktop/lib/features/assistant/tools/assistant_tool_catalog.dart#L336-L347) |
 | `search_links` / `link_update` | [assistant_tool_catalog.dart:349](apps/notemark_desktop/lib/features/assistant/tools/assistant_tool_catalog.dart#L349-L364) |
 | `read_todos` / `todo_update` | [assistant_tool_catalog.dart:366](apps/notemark_desktop/lib/features/assistant/tools/assistant_tool_catalog.dart#L366-L408) |
-| 记忆工具（`_memoryTools`：`read_memory_graph`、`search_memory_graph`、`list_memory_modules`、`initialize_memory_modules`、`remember_memory`、`write_memory_graph`） | [assistant_tool_catalog.dart:417](apps/notemark_desktop/lib/features/assistant/tools/assistant_tool_catalog.dart#L417-L473) |
+| 记忆工具（`_memoryTools`：`memory_search`、`memory_get`、`memory_timeline`、`memory_trace`、`memory_save`、`memory_revise`、`memory_pages`、`memory_modules`） | [assistant_tool_catalog.dart:412](apps/notemark_desktop/lib/features/assistant/tools/assistant_tool_catalog.dart#L412-L545) |
 | `terminal_open` / `terminal_read` / `remote_file` 构造器 | [assistant_tool_catalog.dart:492](apps/notemark_desktop/lib/features/assistant/tools/assistant_tool_catalog.dart#L492-L547) |
 | `current_time` | [assistant_tool_catalog.dart:551](apps/notemark_desktop/lib/features/assistant/tools/assistant_tool_catalog.dart#L551) |
 | `web_fetch` | [assistant_tool_catalog.dart:553](apps/notemark_desktop/lib/features/assistant/tools/assistant_tool_catalog.dart#L553-L557) |
@@ -117,8 +117,8 @@
 
 | 模板 | 源码位置 |
 | --- | --- |
-| 历史记忆 | [assistant_service.dart:854](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L854)、[assistant_service.dart:6373](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L6373) |
-| 工具轮补充记忆 | [assistant_service.dart:6669](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L6669) |
+| 历史记忆前缀与回合 L0 索引（`AssistantMemoryContext`） | [memory_context.dart:20](packages/notemark_ai/lib/src/memory_context.dart#L20-L106)、[assistant_service.dart:6621](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L6621-L6645) |
+| 工具轮补充记忆与文件感知提示 | [assistant_service.dart:6940](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L6940-L6985) |
 | 队友消息 / 团队初始事件 | [assistant_service.dart:6635](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L6635)、[assistant_service.dart:7437](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L7437) |
 | 团队补充消息 | [assistant_service.dart:7616](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L7616) |
 | 子代理附件提示 | [assistant_service.dart:3893](apps/notemark_desktop/lib/features/assistant/assistant_service.dart#L3893) |

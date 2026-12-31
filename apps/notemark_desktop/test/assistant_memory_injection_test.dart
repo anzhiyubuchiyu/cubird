@@ -43,7 +43,6 @@ class _CaptureGateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -117,7 +116,9 @@ void main() {
           conversationId: 'c1',
           kind: AssistantMemoryKind.fact,
           module: '',
-          text: record.text,
+          title: deriveMemoryTitle(record.text),
+          summary: deriveMemorySummary(record.text),
+          body: record.text,
           createdMs: 2,
           projectId: record.project,
           turnId: record.turn,
@@ -149,6 +150,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: paths,
       secureStorage: storage,
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     service.gatewayFactory = (AiProviderConfig config) => gateway;
 
@@ -179,7 +181,11 @@ void main() {
       (id: 'private', text: '部署脚本位于 tools/agent', project: 'p1', turn: 'old-1'),
     ]);
     final gateway = _CaptureGateway(toolOutput: 'deploy');
-    final service = AssistantService(paths: paths, secureStorage: storage);
+    final service = AssistantService(
+      paths: paths,
+      secureStorage: storage,
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
+    );
     addTearDown(service.dispose);
     service.gatewayFactory = (_) => gateway;
     await service
@@ -201,8 +207,8 @@ void main() {
       isNot(contains('tools/agent')),
     );
     final names = gateway.request!.tools.map((tool) => tool.name);
-    expect(names, contains('remember_memory'));
-    expect(names, isNot(contains('read_memory_graph')));
+    expect(names, contains('memory_save'));
+    expect(names, isNot(contains('memory_search')));
   });
 
   test('首包前撤销记忆读取，重试保留其他注入但不再发送补充记忆', () async {
@@ -210,7 +216,11 @@ void main() {
       (id: 'private', text: '部署脚本位于 tools/agent', project: 'p1', turn: 'old-1'),
     ]);
     final gateway = _CaptureGateway(toolOutput: 'deploy');
-    final service = AssistantService(paths: paths, secureStorage: storage);
+    final service = AssistantService(
+      paths: paths,
+      secureStorage: storage,
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
+    );
     addTearDown(service.dispose);
     service.gatewayFactory = (_) => gateway;
     gateway.beforeRetry = () async {
@@ -248,6 +258,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: paths,
       secureStorage: storage,
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     service.gatewayFactory = (AiProviderConfig config) => gateway;
 
@@ -298,6 +309,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: paths,
       secureStorage: storage,
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     service.gatewayFactory = (AiProviderConfig config) => gateway;
 
@@ -316,7 +328,7 @@ void main() {
     // 轮后不再发起提炼；这里只有主对话模型请求本身。
     expect(gateway.streamCalls, 0);
     expect(gateway.request, isNotNull);
-    expect(gateway.request!.systemPrompt, contains('只保存具有长期价值'));
+    expect(gateway.request!.systemPrompt, contains('记忆系统采用 L0/L1/L2 渐进披露'));
     expect(gateway.request!.systemPrompt, isNot(contains('当前轮记忆节点 ID')));
 
     final AssistantMemoryGraphSnapshot graph = await service
@@ -346,7 +358,7 @@ void main() {
             protocol: AiProtocol.chatCompletions,
             baseUrl: 'https://example.test/v1',
             model: 'test',
-            disabledToolNames: <String>{'remember_memory'},
+            disabledToolNames: <String>{'memory_save'},
           ),
         ),
       ]) {
@@ -373,7 +385,7 @@ void main() {
           )
           .toList();
 
-      expect(gateway.request!.systemPrompt, isNot(contains('只保存具有长期价值')));
+      expect(gateway.request!.systemPrompt, isNot(contains('记忆系统采用 L0/L1/L2 渐进披露')));
     });
   }
 }

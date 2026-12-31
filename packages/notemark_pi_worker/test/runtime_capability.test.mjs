@@ -93,7 +93,6 @@ test('工具集合变化在下一次用户请求通知一次，并在首个模�
       conversationId: 'conv-capability',
       agentDir: workspace.dir,
       config: configFor(provider.baseUrl),
-      maxTurns: 2,
     };
     // 第一轮建立基线，不产生通知。
     const first = await runTurn(host, {
@@ -280,7 +279,6 @@ test('能力变更说明在供应商重试成功前不会丢失', async () => {
       conversationId: 'conv-capability-retry',
       agentDir: workspace.dir,
       config: configFor(provider.baseUrl),
-      maxTurns: 2,
     };
     await runTurn(host, {
       ...base,
@@ -337,7 +335,6 @@ test('技能清单变化在下一次用户请求按新增/移除通知', async (
       conversationId: 'conv-skill-change',
       agentDir: workspace.dir,
       config: configFor(provider.baseUrl),
-      maxTurns: 2,
     };
     await runTurn(host, {
       ...base,

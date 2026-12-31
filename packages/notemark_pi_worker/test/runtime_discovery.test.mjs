@@ -249,7 +249,6 @@ test('检索前撤权立即移除候选和脚本入口，收窄后的 schema 用
   } });
   payload.toolSearch = true;
   payload.codemode = { enabled: true };
-  payload.maxTurns = 8;
   payload.request.tools = [
     tool('refresh'), { ...tool('retired'), discoveryGroup: '旧组', description: '已停用标识' },
     { ...tool('open_local'), discoveryGroup: '连接', description: '本地或远程',
@@ -282,7 +281,6 @@ test('只撤销未激活的工具时，下一次组加载和普通检索都不�
       disabledHostTools: [name === 'refresh' ? 'write_note' : 'read_notes'] });
   } });
   payload.toolSearch = true;
-  payload.maxTurns = 7;
   payload.request.tools = [notes, writeNote, tool('refresh')];
   await run('更新');
   assert.deepEqual(tools(requests[2]).sort(), ['load_tool_group', 'read', 'read_notes', 'refresh', 'tool_search']);

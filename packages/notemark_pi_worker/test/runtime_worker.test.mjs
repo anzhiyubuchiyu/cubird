@@ -94,7 +94,6 @@ test('worker 的 start 帧走完整宿主回调并回 end', async () => {
         config: configFor(provider.baseUrl),
         request: { model: 'fixture', systemPrompt: '提示', tools: [], messages: [] },
         input: { text: '在吗', images: [] },
-        maxTurns: 2,
       },
     });
     const endFrame = await harness.waitFor(frame => frame.type === 'end' && frame.id === 'run-1');
@@ -140,7 +139,6 @@ test('worker 的 cancel 帧中断运行且随后可再次 start', async () => {
         config: configFor(provider.baseUrl),
         request: { model: 'fixture', systemPrompt: '提示', tools: [], messages: [] },
         input: { text: '第一次', images: [] },
-        maxTurns: 2,
       },
     });
     await harness.waitFor(frame => frame.type === 'request' && frame.id === 'run-cancel');
@@ -159,7 +157,6 @@ test('worker 的 cancel 帧中断运行且随后可再次 start', async () => {
         config: configFor(provider.baseUrl),
         request: { model: 'fixture', systemPrompt: '提示', tools: [], messages: [] },
         input: { text: '第二次', images: [] },
-        maxTurns: 2,
       },
     });
     await harness.waitFor(frame => frame.type === 'end' && frame.id === 'run-after-cancel');
@@ -194,7 +191,6 @@ test('worker 的 reset 帧删除会话文件并回 done', async () => {
         config: configFor(provider.baseUrl),
         request: { model: 'fixture', systemPrompt: '提示', tools: [], messages: [] },
         input: { text: '建立会话', images: [] },
-        maxTurns: 2,
       },
     });
     await harness.waitFor(frame => frame.type === 'end' && frame.id === 'run-seed');
@@ -228,6 +224,7 @@ test('worker 的 compact 帧在冷启动下压缩已有会话', async () => {
         default: return {};
       }
     });
+    const compaction = { keepRecentTokens: 1000 };
     const filler = '内容'.repeat(4500);
     for (const [index, text] of ['一', '二', '三'].entries()) {
       harness.send({
@@ -236,10 +233,10 @@ test('worker 的 compact 帧在冷启动下压缩已有会话', async () => {
         payload: {
           conversationId: 'worker-compact',
           agentDir: workspace.dir,
+          compaction,
           config: configFor(provider.baseUrl),
           request: { model: 'fixture', systemPrompt: '提示', tools: [], messages: [] },
           input: { text: `${text}${filler}`, images: [] },
-          maxTurns: 2,
         },
       });
       await harness.waitFor(frame => frame.type === 'end' && frame.id === `seed-${index}`);
@@ -250,6 +247,7 @@ test('worker 的 compact 帧在冷启动下压缩已有会话', async () => {
       payload: {
         conversationId: 'worker-compact',
         agentDir: workspace.dir,
+        compaction,
         config: configFor(provider.baseUrl),
         model: 'fixture',
       },
@@ -305,7 +303,6 @@ test('worker 的 ephemeral start 不需要 agentDir 且不留会话文件', asyn
         config: configFor(provider.baseUrl),
         request: { model: 'fixture', systemPrompt: '提示', tools: [], messages: [] },
         input: { text: '一次性', images: [] },
-        maxTurns: 2,
       },
     });
     await harness.waitFor(frame => frame.type === 'end' && frame.id === 'ephemeral-run');
@@ -350,7 +347,6 @@ test('工具执行超过宿主期限时以工具失败结果收尾，不会挂�
           tools: [{ name: 'slow', description: '慢工具', parameters: { type: 'object', properties: {} } }],
         },
         input: { text: '执行，请稍等', images: [] },
-        maxTurns: 3,
         toolTimeoutMs: 1200,
         hostTimeoutMs: 2000,
       },
@@ -396,7 +392,6 @@ test('宿主回调超过请求期限时以运行错误收尾', async () => {
         config: configFor(provider.baseUrl),
         request: { model: 'fixture', systemPrompt: '提示', tools: [], messages: [] },
         input: { text: '在吗', images: [] },
-        maxTurns: 2,
         toolTimeoutMs: 2000,
         hostTimeoutMs: 1200,
       },

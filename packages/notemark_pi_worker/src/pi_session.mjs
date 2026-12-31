@@ -7,6 +7,7 @@ import { createEditToolDefinition, createWriteToolDefinition, formatSkillsForPro
 import { withCommandTracking } from './commands.mjs';
 import { observeFileMutation, withWorkspaceConcurrency, WRITE_TOOL_NAMES } from './concurrency.mjs';
 import { configureHostGroups } from './capability_discovery.mjs';
+import { currentCodemodeSection } from './extensions.mjs';
 import { GROUP_TOOL, groupToolDefinition, registeredGroupOf } from './tools.mjs';
 
 /**
@@ -227,8 +228,14 @@ export function restrictedContext(runtime, messages, pi) {
   if (runtime.promptChanged) sections.preamble = runtime.wireSystemPrompt(runtime.systemPrompt);
   // context_with_system 接收已渲染的分段，只替换权限变化涉及的部分。
   const updated = {};
-  configureHostGroups({ sections: updated }, pi.getAllTools(), active);
+  const tools = pi.getAllTools();
+  configureHostGroups({ sections: updated }, tools, active);
   delete sections.notemark_tools;
+  delete sections.codemode;
+  if (active.includes('codemode')) {
+    const section = currentCodemodeSection(pi, tools, active, runtime.extensionOptions.codemode);
+    if (section) updated.codemode = section;
+  }
   if (!active.includes('skill') && ['skill', 'read', 'bash'].some(name => runtime.revokedTools.has(name))) {
     delete sections.skills;
     const reader = ['read', 'bash'].find(name => active.includes(name));
@@ -252,27 +259,6 @@ export function restrictedContext(runtime, messages, pi) {
       });
   }
   return { messages: projected };
-}
-
-/**
- * turn_end 的 continue 只控制额外续跑，不能结束仍有工具结果的循环。
- * 串接 Agent 公开的 finishTurn 回调，先让 Pi 完成边界事件和持久化。
- */
-export function installTurnBudget(session, runtime, reason) {
-  const agent = session.agent;
-  const finish = agent.finishTurn;
-  if (typeof finish !== 'function') throw new Error('Pi 缺少轮次结束回调 finishTurn。');
-  agent.finishTurn = async (turn, signal) => {
-    runtime.turnCount++;
-    const decision = await finish.call(agent, turn, signal);
-    if (decision?.action === 'end') return decision;
-    if (runtime.turnCount >= runtime.maxTurns && (turn.toolResults.length || decision?.action === 'continue')) {
-      runtime.stopError = reason;
-      runtime.stopInfo ??= { kind: 'turn-limit', reason };
-      return { action: 'end' };
-    }
-    return decision;
-  };
 }
 
 export async function closePiSession(runtime, reason = 'quit') {

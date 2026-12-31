@@ -68,7 +68,6 @@ test('时间读数注入不出现在 provider 的任何 user 消息里', async (
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '本轮输入', images: [] },
-      maxTurns: 1,
     }, recorder);
 
     assert.equal(error, undefined, `不应失败：${error?.message}`);

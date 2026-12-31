@@ -140,6 +140,8 @@ class AiProviderConfig {
     required this.protocol,
     required this.baseUrl,
     required this.model,
+    this.providerName = '',
+    this.api = '',
     this.apiKey = '',
     this.maxTokens = 131072,
     this.allowWrites = false,
@@ -148,12 +150,13 @@ class AiProviderConfig {
     this.reasoningEnabled = true,
     this.reasoningLevels = aiDefaultReasoningLevels,
     this.inputTypes = aiDefaultInputTypes,
-    this.maxTurns = 128,
     this.sendWhileRunning = AssistantSendWhileRunning.queue,
     this.contextBudget = 1000000,
     this.disabledToolNames = const <String>{},
     this.disabledSkillPaths = const <String>{},
     this.runtimeMemoryEnabled = true,
+    this.autoDistillEnabled = true,
+    this.distillProfileId = '',
     this.workspaceDirectory = '',
     this.skillRoots = const <String>[],
     this.dataPermissions = AssistantDataPermissions.all,
@@ -165,6 +168,9 @@ class AiProviderConfig {
   });
 
   final String providerId;
+  final String providerName;
+  /// Pi 原生协议名（如 `openai-completions`、`google-generative-ai`）；空值时按 [protocol] 映射。
+  final String api;
   final AiProtocol protocol;
   final String baseUrl;
   final String model;
@@ -194,9 +200,6 @@ class AiProviderConfig {
   /// 默认两者都支持。
   final Set<String> inputTypes;
 
-  /// Agent 循环的最大轮次（1–1024）。
-  final int maxTurns;
-
   /// 对话进行中按下发送按钮的行为：排队或引导。
   final AssistantSendWhileRunning sendWhileRunning;
 
@@ -205,9 +208,15 @@ class AiProviderConfig {
   final Set<String> disabledToolNames;
   final Set<String> disabledSkillPaths;
 
-  /// 是否启用模型自主的运行时记忆：开启时主模型可用 remember_memory 保存长期记忆，
+  /// 是否启用模型自主的运行时记忆：开启时主模型可用 memory_save / memory_revise 管理长期记忆，
   /// 并在后续轮次检索历史证据。关闭时不注入历史记忆，也不暴露写入工具。
   final bool runtimeMemoryEnabled;
+
+  /// 是否开启会话结束/压缩前自动蒸馏（借用宿主模型）。默认开启。
+  final bool autoDistillEnabled;
+
+  /// 自动蒸馏使用的供应商档案 id；空串表示跟随当前会话模型。
+  final String distillProfileId;
 
   /// Agent 工作目录；空值表示使用当前空间附件目录（工作空间）。
   final String workspaceDirectory;
@@ -245,7 +254,6 @@ class AiProviderConfig {
   int get effectiveMaxTokens => effectiveContextBudget < 4
       ? 0
       : maxTokens.clamp(1, effectiveContextBudget ~/ 4);
-  int get effectiveMaxTurns => maxTurns.clamp(1, 1024);
 
   /// 模型是否接受文本输入。
   bool get supportsTextInput => inputTypes.contains(aiInputTypeText);
@@ -268,16 +276,20 @@ class AiProviderConfig {
   }
 
   String get displayName {
+    final String custom = providerName.trim();
+    if (custom.isNotEmpty) return custom;
     for (final AiProviderPreset preset in aiProviderPresets) {
       if (preset.id == providerId) {
         return preset.name;
       }
     }
-    return '自定义';
+    return providerId.trim().isNotEmpty ? providerId.trim() : '自定义';
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'providerId': providerId,
+    if (providerName.isNotEmpty) 'providerName': providerName,
+    if (api.isNotEmpty) 'api': api,
     'protocol': protocol.wireName,
     'baseUrl': baseUrl,
     'model': model,
@@ -290,12 +302,13 @@ class AiProviderConfig {
       for (final AiReasoningLevel level in reasoningLevels) level.toJson(),
     ],
     'inputTypes': inputTypes.toList(),
-    'maxTurns': maxTurns,
     'sendWhileRunning': sendWhileRunning.wireName,
     'contextBudget': contextBudget,
     'disabledToolNames': disabledToolNames.toList(),
     'disabledSkillPaths': disabledSkillPaths.toList(),
     'runtimeMemoryEnabled': runtimeMemoryEnabled,
+    'autoDistillEnabled': autoDistillEnabled,
+    'distillProfileId': distillProfileId,
     'workspaceDirectory': workspaceDirectory,
     'skillRoots': skillRoots,
     'dataPermissions': dataPermissions.toJson(),
@@ -307,13 +320,10 @@ class AiProviderConfig {
   };
 
   factory AiProviderConfig.fromJson(Map<String, dynamic> json) {
-    final String rawProvider = (json['providerId'] as String?) ?? 'custom';
-    final String providerId =
-        aiProviderPresets.any(
-          (AiProviderPreset preset) => preset.id == rawProvider,
-        )
-        ? rawProvider
-        : 'custom';
+    final String rawProvider = ((json['providerId'] as String?) ?? '').trim();
+    final String providerId = rawProvider.isEmpty ? 'custom' : rawProvider;
+    final String providerName = (json['providerName'] as String?)?.trim() ?? '';
+    final String api = (json['api'] as String?)?.trim() ?? '';
     final bool allowWrites = json['allowWrites'] == true;
     final String? rawMode = json['mode'] as String?;
     final Object? rawLevels = json['reasoningLevels'];
@@ -332,6 +342,8 @@ class AiProviderConfig {
         : aiDefaultInputTypes;
     return AiProviderConfig(
       providerId: providerId,
+      providerName: providerName,
+      api: api,
       protocol: AiProtocol.fromWire(json['protocol'] as String?),
       baseUrl: (json['baseUrl'] as String?) ?? '',
       model: (json['model'] as String?) ?? '',
@@ -346,12 +358,13 @@ class AiProviderConfig {
       reasoningEnabled: json['reasoningEnabled'] != false,
       reasoningLevels: reasoningLevels,
       inputTypes: inputTypes,
-      maxTurns: (json['maxTurns'] as num?)?.toInt() ?? 128,
       sendWhileRunning: AssistantSendWhileRunning.fromWire(
         json['sendWhileRunning'] as String?,
       ),
       contextBudget: (json['contextBudget'] as num?)?.toInt() ?? 1000000,
       runtimeMemoryEnabled: json['runtimeMemoryEnabled'] != false,
+      autoDistillEnabled: json['autoDistillEnabled'] != false,
+      distillProfileId: (json['distillProfileId'] as String?)?.trim() ?? '',
       workspaceDirectory: (json['workspaceDirectory'] as String?) ?? '',
       skillRoots: <String>[
         for (final Object? item
@@ -388,6 +401,8 @@ class AiProviderConfig {
 
   AiProviderConfig copyWith({
     String? providerId,
+    String? providerName,
+    String? api,
     AiProtocol? protocol,
     String? baseUrl,
     String? model,
@@ -399,12 +414,13 @@ class AiProviderConfig {
     bool? reasoningEnabled,
     List<AiReasoningLevel>? reasoningLevels,
     Set<String>? inputTypes,
-    int? maxTurns,
     AssistantSendWhileRunning? sendWhileRunning,
     int? contextBudget,
     Set<String>? disabledToolNames,
     Set<String>? disabledSkillPaths,
     bool? runtimeMemoryEnabled,
+    bool? autoDistillEnabled,
+    String? distillProfileId,
     String? workspaceDirectory,
     List<String>? skillRoots,
     AssistantDataPermissions? dataPermissions,
@@ -415,6 +431,8 @@ class AiProviderConfig {
     Set<String>? enabledPiGlobalExtensionPaths,
   }) => AiProviderConfig(
     providerId: providerId ?? this.providerId,
+    providerName: providerName ?? this.providerName,
+    api: api ?? this.api,
     protocol: protocol ?? this.protocol,
     baseUrl: baseUrl ?? this.baseUrl,
     model: model ?? this.model,
@@ -426,12 +444,13 @@ class AiProviderConfig {
     reasoningEnabled: reasoningEnabled ?? this.reasoningEnabled,
     reasoningLevels: reasoningLevels ?? this.reasoningLevels,
     inputTypes: inputTypes ?? this.inputTypes,
-    maxTurns: maxTurns ?? this.maxTurns,
     sendWhileRunning: sendWhileRunning ?? this.sendWhileRunning,
     contextBudget: contextBudget ?? this.contextBudget,
     disabledToolNames: disabledToolNames ?? this.disabledToolNames,
     disabledSkillPaths: disabledSkillPaths ?? this.disabledSkillPaths,
     runtimeMemoryEnabled: runtimeMemoryEnabled ?? this.runtimeMemoryEnabled,
+    autoDistillEnabled: autoDistillEnabled ?? this.autoDistillEnabled,
+    distillProfileId: distillProfileId ?? this.distillProfileId,
     workspaceDirectory: workspaceDirectory ?? this.workspaceDirectory,
     skillRoots: skillRoots ?? this.skillRoots,
     dataPermissions: dataPermissions ?? this.dataPermissions,
@@ -452,6 +471,8 @@ class AiProviderConfig {
     disabledToolNames: disabledToolNames,
     disabledSkillPaths: disabledSkillPaths,
     runtimeMemoryEnabled: runtimeMemoryEnabled,
+    autoDistillEnabled: autoDistillEnabled,
+    distillProfileId: distillProfileId,
     workspaceDirectory: workspaceDirectory,
     skillRoots: skillRoots,
     dataPermissions: dataPermissions,
@@ -472,6 +493,8 @@ class AiProviderConfig {
         disabledToolNames: settings.disabledToolNames,
         disabledSkillPaths: settings.disabledSkillPaths,
         runtimeMemoryEnabled: settings.runtimeMemoryEnabled,
+        autoDistillEnabled: settings.autoDistillEnabled,
+        distillProfileId: settings.distillProfileId,
         workspaceDirectory: settings.workspaceDirectory,
         skillRoots: settings.skillRoots,
         dataPermissions: settings.dataPermissions,
@@ -495,7 +518,7 @@ class AiProviderConfig {
 /// 全局 AI 行为设置：所有供应商共用一份，与供应商档案分开存储。
 ///
 /// 只有供应商页面上的连接与模型参数（供应商、地址、模型、密钥、上下文窗口、
-/// 输入类型、推理档位、运行轮次等）随供应商保存；这里的偏好与授权对所有供应商
+/// 输入类型、推理档位等）随供应商保存；这里的偏好与授权对所有供应商
 /// 与全部会话统一生效。
 @immutable
 class AiAssistantSettings {
@@ -507,6 +530,8 @@ class AiAssistantSettings {
     this.disabledToolNames = const <String>{},
     this.disabledSkillPaths = const <String>{},
     this.runtimeMemoryEnabled = true,
+    this.autoDistillEnabled = true,
+    this.distillProfileId = '',
     this.workspaceDirectory = '',
     this.skillRoots = const <String>[],
     this.dataPermissions = AssistantDataPermissions.all,
@@ -526,6 +551,8 @@ class AiAssistantSettings {
     'disabledToolNames',
     'disabledSkillPaths',
     'runtimeMemoryEnabled',
+    'autoDistillEnabled',
+    'distillProfileId',
     'workspaceDirectory',
     'skillRoots',
     'dataPermissions',
@@ -543,6 +570,8 @@ class AiAssistantSettings {
   final Set<String> disabledToolNames;
   final Set<String> disabledSkillPaths;
   final bool runtimeMemoryEnabled;
+  final bool autoDistillEnabled;
+  final String distillProfileId;
   final String workspaceDirectory;
   final List<String> skillRoots;
   final AssistantDataPermissions dataPermissions;
@@ -560,6 +589,8 @@ class AiAssistantSettings {
     'disabledToolNames': disabledToolNames.toList(),
     'disabledSkillPaths': disabledSkillPaths.toList(),
     'runtimeMemoryEnabled': runtimeMemoryEnabled,
+    'autoDistillEnabled': autoDistillEnabled,
+    'distillProfileId': distillProfileId,
     'workspaceDirectory': workspaceDirectory,
     'skillRoots': skillRoots,
     'dataPermissions': dataPermissions.toJson(),

@@ -10,9 +10,9 @@ import { promisify } from 'node:util';
 import { makeWorkspace, startFixtureProvider, usageFixture } from '../fixtures/provider.mjs';
 
 const expected = new Map([
-  ['搜索笔记', 'read_notes'], ['查询待办', 'read_todos'], ['搜索知识库', 'read_library_items'],
-  ['新建待办', 'todo_update'], ['搜索项目记忆', 'search_memory_graph'],
-  ['查看会话记录', 'read_conversation_history'], ['更新主题', 'write_theme'], ['读取附件', 'list_attachments'],
+  ['search notes', 'read_notes'], ['query todos', 'read_todos'], ['search knowledge base', 'read_library_items'],
+  ['create todo', 'todo_update'], ['搜索项目记忆', 'memory_search'],
+  ['read conversation history', 'read_conversation_history'], ['update theme', 'write_theme'], ['read attachment', 'list_attachments'],
 ]);
 const bytes = data => Buffer.byteLength(JSON.stringify(data));
 const names = request => request.body.tools.map(t => t.function.name);
@@ -27,7 +27,7 @@ test('桌面工具目录 → Dart 网关 → 打包版 Pi Worker → 本地模�
   const steps = [
     null, null, null, null,
     ...queries.flatMap(query => [search(query), null]),
-    search('搜索笔记'), { name: 'read_notes', arguments: { action: 'search', query: '预算' } }, null, null,
+    search('search notes'), { name: 'read_notes', arguments: { action: 'search', query: '预算' } }, null, null,
   ];
   const provider = await startFixtureProvider((_, index) => ({
     usage: usageFixture,

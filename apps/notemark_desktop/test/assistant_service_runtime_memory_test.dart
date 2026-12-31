@@ -17,7 +17,7 @@ class _Storage implements SecureStoragePort {
   Future<void> delete(String key) async => values.remove(key);
 }
 
-/// 模拟一次主对话：若 remember_memory 可用则主动调用它保存一条记忆，
+/// 模拟一次主对话：若 memory_save 可用则主动调用它保存一条记忆，
 /// 然后结束。记录每轮看到的 systemPrompt 与执行结果，供后续断言。
 class _RememberAgentGateway implements AssistantAgentGateway {
   final List<String> prompts = <String>[];
@@ -41,7 +41,6 @@ class _RememberAgentGateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -56,7 +55,7 @@ class _RememberAgentGateway implements AssistantAgentGateway {
   }) async* {
     prompts.add(request.systemPrompt);
     final bool hasRemember = request.tools.any(
-      (AssistantTool tool) => tool.name == 'remember_memory',
+      (AssistantTool tool) => tool.name == 'memory_save',
     );
     if (errorRounds > 0) {
       errorRounds -= 1;
@@ -79,15 +78,20 @@ class _RememberAgentGateway implements AssistantAgentGateway {
       final String result = await executor.execute(
         AssistantToolCall(
           id: 'call-save-1',
-          name: 'remember_memory',
-          argumentsJson: jsonEncode(memoryArgs),
+          name: 'memory_save',
+          argumentsJson: jsonEncode(<String, dynamic>{
+            ...memoryArgs,
+            if (memoryArgs.containsKey('text') && !memoryArgs.containsKey('body'))
+              'body': memoryArgs['text'],
+          }),
         ),
       );
       toolResults.add(result);
       await onMessage?.call(
         AssistantMessage(
           role: AssistantRole.tool,
-          content: toolReference ?? memoryArgs['text'] as String,
+          content:
+              toolReference ?? (memoryArgs['body'] ?? memoryArgs['text'] ?? '') as String,
           toolName: 'read_note',
         ),
       );
@@ -171,12 +175,12 @@ void main() {
       paths.databaseFile('s1'),
     );
     try {
-      return await SqliteAssistantMemoryStore(database).search(
+      return (await SqliteAssistantMemoryStore(database).searchMatches(
         query: query,
         projectId: projectId,
         excludeTurnId: excludeTurnId,
-        limit: -1,
-      );
+        limit: 1000,
+      )).map((m) => m.record).toList();
     } finally {
       database.close();
     }
@@ -253,7 +257,7 @@ void main() {
     expect(other.prompts.first, isNot(contains('项目笔记统一放在 docs 目录')));
   });
 
-  test('错误轮与取消轮都不触发 remember_memory，也没有隐式写入', () async {
+  test('错误轮与取消轮都不触发 memory_save，也没有隐式写入', () async {
     final _RememberAgentGateway error = _RememberAgentGateway(<String, dynamic>{
       'kind': 'fact',
       'text': '错误轮不应保存',

@@ -40,6 +40,8 @@ pwsh -File installer\build-installer.ps1
 
 脚本默认先执行发布构建，再从 `pubspec.yaml` 取版本号，产物为 `dist\Cubird-<版本>-setup.exe`。已有 Release 时加 `-SkipBuild` 只重编安装包。安装按当前用户进行，不需要管理员权限，卸载保留用户数据。
 
+覆盖升级直接运行新安装包：安装器在复制文件前按安装目录路径结束残留的 `notemark_desktop.exe`、`notemark_pi_worker.exe` 与 `notemark_codebase\codebase-memory-mcp.exe`（脚本见 `installer\stop-installed-processes.ps1`），因为窗口消息关不掉没有窗口的 worker 与引擎进程。应用自身在 `windows\runner\main.cpp` 里把进程放进 kill-on-close 的 Job 对象，退出后不再遗留子进程。
+
 测试：
 
 ```powershell

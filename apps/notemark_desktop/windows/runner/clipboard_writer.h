@@ -10,6 +10,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 // 把选中内容一次原子地写进系统剪贴板。
 //
@@ -19,8 +20,8 @@
 // 复制那一刻编辑器正在重建，读不到就超时返回空。两者都表现为粘贴时灵时不灵。
 //
 // 这里在同一个 `OpenClipboard` / `EmptyClipboard` / `SetClipboardData` 序列里
-// 直接放入真实的全局内存：纯文本、CF_HTML 与 `text/html` 同时就位，读取方
-// 立刻拿得到，不依赖本进程再被调度。
+// 直接放入真实的全局内存：纯文本、CF_HTML、`text/html` 与图片位图（PNG、
+// image/png、CF_DIB、CF_DIBV5）同时就位，读取方立刻拿得到，不依赖本进程再被调度。
 class ClipboardWriter {
  public:
   ClipboardWriter(flutter::BinaryMessenger* messenger, HWND owner);
@@ -34,8 +35,11 @@ class ClipboardWriter {
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
-  // 写入纯文本与 HTML；返回是否成功。
-  bool Write(const std::string& text, const std::string& html);
+  // 写入纯文本、HTML 与可选位图（PNG / CF_DIB / CF_DIBV5）；返回是否成功。
+  bool Write(const std::string& text, const std::string& html,
+             const std::vector<uint8_t>& png,
+             const std::vector<uint8_t>& dib,
+             const std::vector<uint8_t>& dibv5);
 
   const HWND owner_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;

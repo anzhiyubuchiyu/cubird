@@ -118,7 +118,6 @@ class _AssistantProviderSettingsFormState
   late bool _reasoningEnabled;
   late bool _textInput;
   late bool _imageInput;
-  late final TextEditingController _turns;
   late final TextEditingController _contextBudget;
   late final TextEditingController _outputTokens;
   final List<_ReasoningLevelDraft> _levels = <_ReasoningLevelDraft>[];
@@ -195,7 +194,6 @@ class _AssistantProviderSettingsFormState
     _reasoningEnabled = widget.config.reasoningEnabled;
     _textInput = widget.config.supportsTextInput;
     _imageInput = widget.config.supportsImageInput;
-    _turns = TextEditingController(text: '${widget.config.maxTurns}');
     _contextBudget = TextEditingController(
       text: formatTokenCount(widget.config.contextBudget),
     );
@@ -215,7 +213,6 @@ class _AssistantProviderSettingsFormState
     _base.dispose();
     _model.dispose();
     _key.dispose();
-    _turns.dispose();
     _contextBudget.dispose();
     _outputTokens.dispose();
     _scroll.dispose();
@@ -330,7 +327,6 @@ class _AssistantProviderSettingsFormState
   }
 
   void _save() {
-    final int? turns = int.tryParse(_turns.text.trim());
     final int? budget = parseTokenCount(_contextBudget.text);
     final int? output = parseTokenCount(_outputTokens.text);
     String? error;
@@ -340,8 +336,6 @@ class _AssistantProviderSettingsFormState
       error = '最大输出 token 数须为 Token 数量，可带 K 或 M 单位，如 128K 或 200000。';
     } else if (_base.text.trim().isEmpty || _model.text.trim().isEmpty) {
       error = '服务地址和模型不能为空。';
-    } else if (turns == null || turns < 1 || turns > 1024) {
-      error = '运行轮次须为 1–1024 的整数。';
     } else if (_levels.any(
       (_ReasoningLevelDraft draft) => draft.level.isEmpty,
     )) {
@@ -373,7 +367,6 @@ class _AssistantProviderSettingsFormState
           if (_textInput) aiInputTypeText,
           if (_imageInput) aiInputTypeImage,
         },
-        maxTurns: turns,
         contextBudget: budget,
         maxTokens: output,
       ),
@@ -545,8 +538,6 @@ class _AssistantProviderSettingsFormState
                   _inputTypeRow(),
                   const SizedBox(height: AppSpacing.lg),
                   _reasoningSection(theme),
-                  const SizedBox(height: AppSpacing.lg),
-                  _advancedSection(theme),
                   if (widget.onOpenInstructions != null) ...<Widget>[
                     const SizedBox(height: AppSpacing.lg),
                     _groupTitle('系统提示词'),
@@ -936,47 +927,6 @@ class _AssistantProviderSettingsFormState
       ),
     );
   }
-
-  Widget _advancedSection(ThemeData theme) {
-    return ExpansionTile(
-      key: const ValueKey<String>('provider-advanced'),
-      initiallyExpanded: false,
-      tilePadding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-      childrenPadding: const EdgeInsets.fromLTRB(
-        AppSpacing.sm,
-        AppSpacing.sm,
-        AppSpacing.sm,
-        0,
-      ),
-      shape: const Border(),
-      collapsedShape: const Border(),
-      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-      title: Text(
-        '更多参数',
-        style: theme.textTheme.labelLarge?.copyWith(
-          fontWeight: FontWeight.w600,
-          color: theme.colorScheme.onSurface,
-        ),
-      ),
-      subtitle: Text(
-        '运行轮次',
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
-      children: <Widget>[
-        TextField(
-          key: const ValueKey<String>('provider-turns'),
-          controller: _turns,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(
-            labelText: '运行轮次',
-            helperText: '默认 128，范围 1–1024',
-          ),
-        ),
-      ],
-    );
-  }
 }
 
 /// 档位表里一行正在编辑的档位。
@@ -1091,8 +1041,8 @@ class _AssistantInstructionsEditorState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Text(
-          '内容读写 Pi 全局规则文件（~/.pi/agent 下的 AGENTS.md），与 Pi 本身共用一份；'
-          '每轮对话开始时生效，留空保存即删掉该文件并恢复默认。',
+          '内容读写 Pi 全局规则文件 AGENTS.md，与 Pi CLI 共用；'
+          '每轮对话开始时生效，留空保存即移除该文件并恢复默认。',
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),

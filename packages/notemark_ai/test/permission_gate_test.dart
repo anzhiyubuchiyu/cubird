@@ -106,7 +106,7 @@ void main() {
     for (final AssistantPermissionMode mode in AssistantPermissionMode.values) {
       expect(
         gate.decide(
-          toolName: 'read_memory_graph',
+          toolName: 'memory_search',
           mode: mode,
           allowWrites: false,
           isMutating: false,
@@ -116,11 +116,11 @@ void main() {
     }
   });
 
-  test('remember_memory 只受窄闸门控制，不受文档写权限与模式影响', () {
+  test('memory_save / memory_revise 只受窄闸门控制，不受文档写权限与模式影响', () {
     for (final AssistantPermissionMode mode in AssistantPermissionMode.values) {
       expect(
         gate.decide(
-          toolName: 'remember_memory',
+          toolName: 'memory_save',
           mode: mode,
           allowWrites: false,
           isMutating: true,
@@ -130,13 +130,23 @@ void main() {
       );
       expect(
         gate.decide(
-          toolName: 'remember_memory',
+          toolName: 'memory_save',
           mode: mode,
           allowWrites: true,
           isMutating: true,
           allowRuntimeMemory: false,
         ),
         PermissionDecision.deny,
+      );
+      expect(
+        gate.decide(
+          toolName: 'memory_revise',
+          mode: mode,
+          allowWrites: false,
+          isMutating: true,
+          allowRuntimeMemory: true,
+        ),
+        PermissionDecision.allow,
       );
     }
     // 窄闸门不影响其他工具的裁决。
@@ -335,7 +345,7 @@ void main() {
     );
   });
 
-  test('remember_memory 受记忆库写入约束', () {
+  test('memory_save 受记忆库写入约束', () {
     const AssistantDataPermissions noMemoryWrite = AssistantDataPermissions(
       write: <AssistantDataDomain>{
         AssistantDataDomain.notes,
@@ -349,7 +359,7 @@ void main() {
     );
     expect(
       gate.decide(
-        toolName: 'remember_memory',
+        toolName: 'memory_save',
         mode: AssistantPermissionMode.fullAccess,
         allowWrites: true,
         isMutating: true,
@@ -362,7 +372,7 @@ void main() {
     );
     expect(
       gate.decide(
-        toolName: 'remember_memory',
+        toolName: 'memory_save',
         mode: AssistantPermissionMode.fullAccess,
         allowWrites: true,
         isMutating: true,
@@ -375,7 +385,7 @@ void main() {
     // 记忆库写入已授权、但运行时记忆关闭时仍拒绝。
     expect(
       gate.decide(
-        toolName: 'remember_memory',
+        toolName: 'memory_save',
         mode: AssistantPermissionMode.fullAccess,
         allowWrites: true,
         isMutating: true,

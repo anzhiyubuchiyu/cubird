@@ -9,7 +9,6 @@ const String _codeNodeId = 'object:$_codeId';
 const String _symbolNodeId = 'object:$_symbolId';
 const String _projectId = 'note-project-a';
 const String _projectNodeId = 'project:$_projectId';
-const String _unclassifiedNodeId = 'module:$_projectId/未分类';
 
 void main() {
   test('文件定义与调用关系保留方向，相同关系去重', () {
@@ -35,7 +34,7 @@ void main() {
       'exact',
       objectRefs: <String>[_codeId, _codeId],
       entities: <String>['Store'],
-      manualAssignment: true,
+      manualModule: true,
     );
     final AssistantMemoryGraphSnapshot memory = _memory(<AssistantMemoryRecord>[
       matching,
@@ -70,13 +69,13 @@ void main() {
     expect(projection.relationsOf(_symbolNodeId), isEmpty);
     expect(projection.byId['memory:exact']?.record, same(matching));
     expect(projection.graph.projects, memory.projects);
-    // 记录里的模块路径不在项目模块树里，记忆统一挂在项目的「未分类」模块下；
-    // 项目到模块的「项目归属」边同样进入投影。
+    // 记录里的模块路径不在项目模块树里，冷启动自动按记忆类型聚簇；
+    // 项目归属与共现边同样进入投影。
     expect(
       projection.graph.edges
           .map((AssistantMemoryGraphEdge edge) => edge.relation)
           .toSet(),
-      <String>{'项目归属', '记忆归属', '手动归属', '提及', '对象引用'},
+      <String>{'项目归属', '记忆归属', '手动归属', '提及', '共现', '对象引用'},
     );
     expect(
       memory.edges.map((AssistantMemoryGraphEdge edge) => edge.relation),
@@ -230,11 +229,11 @@ void main() {
           ]),
         );
     final List<AssistantMemoryGraphNode> candidates = projection.browse();
-    // 项目根与「未分类」模块也在目录里，画布候选按节点顺序截断。
+    // 项目根与自动聚簇的「事实」模块也在目录里，画布候选按节点顺序截断。
     expect(candidates, hasLength(5));
     expect(
       _nodeIds(projection.canvas(candidates: candidates, limit: 2).nodes),
-      <String>[_projectNodeId, _unclassifiedNodeId],
+      <String>[_projectNodeId, 'memory:first'],
     );
     expect(
       _nodeIds(
@@ -242,7 +241,7 @@ void main() {
             .canvas(candidates: candidates, focusId: 'stale', limit: 2)
             .nodes,
       ),
-      <String>[_projectNodeId, _unclassifiedNodeId],
+      <String>[_projectNodeId, 'memory:first'],
     );
     expect(
       _nodeIds(
@@ -255,7 +254,7 @@ void main() {
             )
             .nodes,
       ),
-      <String>['memory:last', _unclassifiedNodeId],
+      <String>['memory:last', 'module:$_projectId/事实'],
     );
   });
 
@@ -355,9 +354,11 @@ void main() {
         AssistantMemoryGraphProjection(
           memory: memory.scope(projectId: pelican),
         );
-    expect(_nodeIds(modulesOf(pelicanView)), <String>[
-      'module:$pelican/未分类',
-    ], reason: '没有模块的项目只剩合成的未分类模块');
+    expect(
+      _nodeIds(modulesOf(pelicanView)),
+      isEmpty,
+      reason: '没有模块也没有记忆的项目不合成空的未分类模块',
+    );
     expect(pelicanView.byId['project:$pelican']?.title, '鹈鹕测试');
     expect(
       pelicanView.byId.keys.where(
@@ -366,18 +367,14 @@ void main() {
       isEmpty,
       reason: '另一项目的模块不进入本项目的画布与目录',
     );
-    expect(
-      _edgeKeys(pelicanView.graph.edges),
-      contains(('project:$pelican', 'module:$pelican/未分类', '项目归属')),
-    );
 
     final AssistantMemoryGraphProjection senbonixView =
         AssistantMemoryGraphProjection(
           memory: memory.scope(projectId: senbonix),
         );
-    expect(modulesOf(senbonixView), hasLength(4), reason: '3 个模块 + 未分类');
+    expect(modulesOf(senbonixView), hasLength(3), reason: '3 个模块，无空未分类占位');
     expect(senbonixView.byId['project:$senbonix']?.title, 'senbonix');
-    expect(_nodeIds(modulesOf(senbonixView)), contains('module:$senbonix/未分类'));
+    expect(_nodeIds(modulesOf(senbonixView)), isNot(contains('module:$senbonix/未分类')));
     expect(
       senbonixView.byId.keys.where(
         (String id) => id.startsWith('module:$pelican/'),
@@ -438,10 +435,10 @@ void main() {
     expect(
       _edgeKeys(projection.graph.edges),
       containsAll(<(String, String, String)>[
-        ('project:p1', 'module:p1/未分类', '项目归属'),
-        ('module:p1/未分类', 'memory:a', '记忆归属'),
-        ('project:p2', 'module:p2/未分类', '项目归属'),
-        ('module:p2/未分类', 'memory:b', '记忆归属'),
+        ('project:p1', 'module:p1/事实', '项目归属'),
+        ('module:p1/事实', 'memory:a', '记忆归属'),
+        ('project:p2', 'module:p2/事实', '项目归属'),
+        ('module:p2/事实', 'memory:b', '记忆归属'),
       ]),
     );
     expect(
@@ -463,18 +460,20 @@ AssistantMemoryRecord _record(
   String text = 'Receipt history',
   List<String> entities = const <String>[],
   List<String> objectRefs = const <String>[],
-  bool manualAssignment = false,
+  bool manualModule = false,
 }) => AssistantMemoryRecord(
   id: id,
   projectId: projectId,
   conversationId: conversationId,
   kind: AssistantMemoryKind.fact,
   module: module,
-  text: text,
+  title: deriveMemoryTitle(text),
+  summary: deriveMemorySummary(text),
+  body: text,
   createdMs: 1,
   entities: entities,
   objectRefs: objectRefs,
-  manualAssignment: manualAssignment,
+  manualModule: manualModule,
 );
 
 AssistantMemoryGraphSnapshot _memory(List<AssistantMemoryRecord> records) =>

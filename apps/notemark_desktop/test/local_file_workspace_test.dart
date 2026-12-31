@@ -179,7 +179,7 @@ void main() {
     expect(find.byType(NotemarkMarkdownView), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-  testWidgets('取消文件关闭保留脏状态，保留草稿并关闭不改磁盘', (tester) async {
+  testWidgets('取消文件关闭保留脏状态，直接关闭不改磁盘', (tester) async {
     final harness = (await tester.runAsync(
       () => _Harness.create().timeout(const Duration(seconds: 5)),
     ))!;
@@ -205,7 +205,7 @@ void main() {
     expect(harness.state.active!.dirty, isTrue);
     await tester.tap(find.byTooltip('关闭文件'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('保留草稿并关闭'));
+    await tester.tap(find.text('直接关闭'));
     await _flushIo(
       tester,
       harness: harness,

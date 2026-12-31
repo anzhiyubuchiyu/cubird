@@ -77,7 +77,6 @@ async function startRun(harness, workspace, provider, conversationId, extra = {}
       config: configFor(provider.baseUrl),
       request: { model: 'fixture', systemPrompt: '提示', tools: [], messages: [] },
       input: { text: '在吗', images: [] },
-      maxTurns: 2,
       ...extra,
     },
   });

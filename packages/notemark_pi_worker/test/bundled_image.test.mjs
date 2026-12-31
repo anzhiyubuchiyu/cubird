@@ -105,7 +105,6 @@ test('dist bundle 里带图的输入以真实 base64 进入 provider 请求体',
           text: '看图',
           images: [{ dataBase64: IMAGE_BASE64, mimeType: 'image/png' }],
         },
-        maxTurns: 1,
       },
     });
 

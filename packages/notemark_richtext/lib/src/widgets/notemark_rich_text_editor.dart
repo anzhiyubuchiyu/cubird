@@ -1055,6 +1055,52 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
       widget.onSave!();
       return KeyEventResult.handled;
     }
+    // 只有图片/分割线等非文本块、没有任何输入框持焦时，回车也要能在
+    // 当前块后面起一行：按 EnterCommand 的规则插入空段落并把焦点交给它。
+    if (!widget.readOnly &&
+        !control &&
+        !shift &&
+        !keyboard.isAltPressed &&
+        (key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter)) {
+      final List<BlockNode> blocks = widget.controller.document.blocks.items;
+      if (blocks.isEmpty) {
+        return KeyEventResult.ignored;
+      }
+      int target = -1;
+      final String? selectedImageId = _selectedImageId;
+      if (selectedImageId != null) {
+        final int imageIndex = widget.controller.document.indexOfBlockId(
+          selectedImageId,
+        );
+        if (imageIndex >= 0 && blocks[imageIndex] is ImageBlockNode) {
+          target = imageIndex;
+        }
+      }
+      if (target < 0) {
+        final int caret = widget.controller.selection.caret.blockIndex.clamp(
+          0,
+          blocks.length - 1,
+        );
+        if (!_isFocusableBlock(blocks[caret])) {
+          target = caret;
+        }
+      }
+      if (target >= 0) {
+        final bool clearingImage =
+            selectedImageId != null && blocks[target].id == selectedImageId;
+        widget.controller.setSelection(
+          DocumentSelection.collapsed(DocumentPosition(target, 0)),
+        );
+        if (widget.controller.enter()) {
+          if (clearingImage) {
+            setState(() => _selectedImageId = null);
+          }
+          _restoreCaretFocus();
+          return KeyEventResult.handled;
+        }
+      }
+    }
     return KeyEventResult.ignored;
   }
 
@@ -2642,13 +2688,7 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
     final _BlockSelection? selection = _documentSelectionFor(block);
     final Widget content = switch (block) {
       TextBlockNode() => _buildTextBlock(theme, block, index),
-      CodeBlockNode() => _buildCodeBlock(
-        theme,
-        block,
-        // 整块被覆盖时才由容器铺满底色；只选中一部分时交给字符级叠加层，
-        // 不会整块变色。
-        selected: selection?.coversWhole ?? false,
-      ),
+      CodeBlockNode() => _buildCodeBlock(theme, block),
       TableBlockNode() => _DragHoverGuard(
         selectionPressed: () => _selectionPointerDown != null,
         child: _buildTableBlock(
@@ -2917,10 +2957,7 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
         : block.plainText.length;
     final int from = isFirst ? selection.start.offset : 0;
     final int to = isLast ? selection.end.offset : length;
-    // 整块都被文档选区覆盖（从头到尾）时，容器块可以直接铺满整块底色；
-    // 只有部分被覆盖时保持原样，避免整块误导性地变色。
-    final bool coversWhole = from <= 0 && to >= length;
-    return _BlockSelection(from: from, to: to, coversWhole: coversWhole);
+    return _BlockSelection(from: from, to: to);
   }
 
   void _setHoveredBlock(int? index) {
@@ -3515,11 +3552,8 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
     _ => theme.colorScheme.primary,
   };
 
-  Widget _buildCodeBlock(
-    ThemeData theme,
-    CodeBlockNode block, {
-    required bool selected,
-  }) => buildRichCodeBlock(theme, block, selected: selected);
+  Widget _buildCodeBlock(ThemeData theme, CodeBlockNode block) =>
+      buildRichCodeBlock(theme, block);
 
   Widget _buildTableBlock(
     ThemeData theme,
@@ -3868,12 +3902,16 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
               focusNode: focusNode,
               // 单元格没有跨块叠加层，选区色得由输入框自己画：整棵编辑树把原生
               // 选区压成透明，这里在格内恢复成与正文同一层的不透明选区实色。
+              // 跨格整格选中时容器已经铺了整格底色，输入框不再叠一层字形选区，
+              // 两层重合会出现闪烁。
               child: TextSelectionTheme(
                 data: TextSelectionThemeData(
-                  selectionColor: AppSelectionStyle.blockSurfaceFill(context),
-                  selectionHandleColor: AppSelectionStyle.cellBackground(
-                    context,
-                  ),
+                  selectionColor: selected
+                      ? Colors.transparent
+                      : AppSelectionStyle.blockSurfaceFill(context),
+                  selectionHandleColor: selected
+                      ? Colors.transparent
+                      : AppSelectionStyle.cellBackground(context),
                 ),
                 child: TextField(
                   key: ValueKey<String>(
@@ -3998,9 +4036,14 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
     );
     _tableCellDragFromTable =
         editable == null || !_editableContains(editable, event.position);
-    _tableCellDragAnchorOffset = _tableCellDragFromTable
-        ? _tableCellTextOffset(blockId, cell.row, cell.column, event.position)
-        : null;
+    // 不管按下有没有压在字形上，都记下起点字符偏移：跨出本格又拖回来时，
+    // 输入框的拖选已因跨格被关掉，需要由表格层按这个起点重新落格内选区。
+    _tableCellDragAnchorOffset = _tableCellTextOffset(
+      blockId,
+      cell.row,
+      cell.column,
+      event.position,
+    );
     if (!_tablePointerHeld) {
       setState(() {
         _tablePointerHeld = true;
@@ -4088,12 +4131,15 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
       // 单格内拖动：这一段是字符选区，整格底色与整格范围都退回去，
       // 否则一次格内选字会把整格涂成选区色，看起来像选中效果消失。
       _clearOtherTableCells(blockId, keep: anchor);
-      // 按下没压到字形时输入框没有接管这次拖动，由表格层按字符扩选。
-      if (_tableCellDragFromTable) {
+      final bool hadRange = _tableStart != null || _tableEnd != null;
+      final bool returningFromRange = hadRange || _tableDragOwnsSelection;
+      if (_tableCellDragFromTable || returningFromRange) {
+        // 按下没压到字形时输入框没有接管这次拖动，由表格层按字符扩选；
+        // 从跨格拖选退回本格时输入框的拖选还没接管，也按同一个按下起点
+        // 重写格内字符选区，避免残留上一次的整格全选高亮。
         _applyTableCellTextSelection(blockId, anchor, event.position);
       }
-      final bool hadRange = _tableStart != null || _tableEnd != null;
-      if (hadRange || _tableDragOwnsSelection) {
+      if (returningFromRange) {
         setState(() {
           // 回到格内就交还选区主动权：输入框的拖选要能继续跟着指针。
           _tableDragOwnsSelection = false;
@@ -4219,6 +4265,40 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
   /// 应用范围内任意位置按下：表格选区按落点判断是否收起。
   void _handleGlobalPointerDown(PointerDownEvent event) {
     _dismissTableSelectionAt(event.position);
+  }
+
+  /// 右键菜单被点击外部收起时清掉正文选区。
+  ///
+  /// 菜单根层铺满全屏点击区，这一次点击被浮层吃掉，正文收不到；如果只把
+  /// 菜单关掉，屏幕上会留下「菜单没了、选区还挂着」的停留态。这里把文档
+  /// 选区与各输入框的本地选区一并折叠到各自的末端。
+  void _clearSelectionForMenuDismiss() {
+    if (!mounted) return;
+    final DocumentSelection selection = widget.controller.selection;
+    final DocumentPosition caret = selection.caret;
+    for (final TextEditingController controller in _textControllers.values) {
+      final TextSelection local = controller.selection;
+      if (local.isCollapsed) continue;
+      controller.selection = TextSelection.collapsed(
+        offset: local.extentOffset.clamp(0, controller.text.length),
+      );
+    }
+    for (final TextEditingController controller in _cellControllers.values) {
+      final TextSelection local = controller.selection;
+      if (local.isCollapsed) continue;
+      controller.selection = TextSelection.collapsed(
+        offset: local.extentOffset.clamp(0, controller.text.length),
+      );
+    }
+    _crossBlockSelection = null;
+    if (_hasTableSelection) {
+      setState(() => _clearTableSelection(keepFocused: false));
+    }
+    if (!selection.isCollapsed) {
+      widget.controller.setSelection(DocumentSelection.collapsed(caret));
+    } else if (mounted) {
+      setState(() {});
+    }
   }
 
   /// 落点不在当前选区所属表格内时收起选区。
@@ -4456,7 +4536,12 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
             width,
             availableWidth,
           ),
-      onSelect: () => setState(() => _selectedImageId = block.id),
+      onSelect: () {
+        if (!_editorRootFocusNode.hasPrimaryFocus) {
+          _editorRootFocusNode.requestFocus();
+        }
+        setState(() => _selectedImageId = block.id);
+      },
       onCopy: () => unawaited(
         _copyImageBlock(
           block: block,
@@ -4496,12 +4581,14 @@ class _NotemarkRichTextEditorState extends State<NotemarkRichTextEditor> {
         : ImageSources.localFile(resolvedSource);
     if (file != null) {
       try {
-        final bytes = await file.readAsBytes();
+        // 同步读小图，避免菜单刚关闭时异步读取被测试时钟或页面切换挂起。
+        final bytes = file.readAsBytesSync();
         final String mime = _imageMimeType(resolvedSource);
         final String alt = (block.alt ?? '')
             .replaceAll('&', '&amp;')
             .replaceAll('"', '&quot;')
-            .replaceAll('<', '&lt;');
+            .replaceAll('<', '&lt;')
+            .replaceAll('>', '&gt;');
         final String html =
             '<img src="data:$mime;base64,${base64Encode(bytes)}" alt="$alt">';
         final Future<void> Function(String html, String text)? writer =
@@ -5477,29 +5564,19 @@ class _RenderDocumentSelectionOverlay extends RenderBox {
 
 /// 文档级跨块选区落在某个块上的那一段（块内字符偏移区间）。
 class _BlockSelection {
-  const _BlockSelection({
-    required this.from,
-    required this.to,
-    required this.coversWhole,
-  });
+  const _BlockSelection({required this.from, required this.to});
 
   final int from;
   final int to;
-
-  /// 选区是否覆盖了该块的完整内容（从头到尾）。
-  final bool coversWhole;
 
   bool get isEmpty => from >= to;
 
   @override
   bool operator ==(Object other) =>
-      other is _BlockSelection &&
-      other.from == from &&
-      other.to == to &&
-      other.coversWhole == coversWhole;
+      other is _BlockSelection && other.from == from && other.to == to;
 
   @override
-  int get hashCode => Object.hash(from, to, coversWhole);
+  int get hashCode => Object.hash(from, to);
 }
 
 /// 表格单元格的滚动行为：保留滚动能力，但不绘制内部滚动条。

@@ -7,7 +7,6 @@ AiProviderConfig _config(
   String apiKey = '',
   int maxTokens = 131072,
   int contextBudget = 1000000,
-  int maxTurns = 128,
   AiProtocol protocol = AiProtocol.chatCompletions,
 }) => AiProviderConfig(
   providerId: protocol == AiProtocol.responses && apiKey.isEmpty
@@ -19,7 +18,6 @@ AiProviderConfig _config(
   apiKey: apiKey,
   maxTokens: maxTokens,
   contextBudget: contextBudget,
-  maxTurns: maxTurns,
   reasoningEffort: 'high',
   reasoningLevels: const <AiReasoningLevel>[
     AiReasoningLevel(level: 'off', apiValue: ''),
@@ -83,7 +81,6 @@ void main() {
     expect(config.model, 'claude-sonnet-4');
     expect(config.maxTokens, 131072);
     expect(config.contextBudget, 1000000);
-    expect(config.maxTurns, 128);
     expect(config.reasoningEffort, 'high');
     expect(config.reasoningLevels, hasLength(2));
     expect(config.reasoningLevels.last.apiValue, 'max');

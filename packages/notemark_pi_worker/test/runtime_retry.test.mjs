@@ -54,7 +54,6 @@ test('503 后自动重试并最终成功', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '请回答', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined, `不应失败：${error?.message}`);
     assert.equal(provider.requests.length, 2, '应发生一次重试');
@@ -86,7 +85,6 @@ test('429 后自动重试并最终成功', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '请回答', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined, `不应失败：${error?.message}`);
     assert.equal(provider.requests.length, 2);
@@ -126,7 +124,6 @@ test('持续流失败会走满 5 次渐进重试后把错误抛给宿主', async
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '持续失败', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.ok(error, '重试耗尽必须抛错');
     const starts = events
@@ -157,7 +154,6 @@ test('重试耗尽后必须把最终错误反馈给宿主', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '会失败', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.ok(error, '重试耗尽必须抛错，而不是静默成功');
     assert.match(String(error.message), /失败|error|503|persistent/i);
@@ -185,7 +181,6 @@ test('部分文本后流错误重试，最终只保留成功回答', async () =>
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '流中断', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined, `流恢复后应成功：${error?.message}`);
     assert.equal(provider.requests.length, 2);
@@ -223,7 +218,6 @@ test('每次模型请求都重新上报 started 与 received', async () => {
         tools: [{ name: 'lookup', description: 'd', parameters: { type: 'object', properties: {} } }],
       }),
       input: { text: '两次请求', images: [] },
-      maxTurns: 4,
     }, recorder);
     assert.equal(provider.requests.length, 2);
     const started = events.filter(entry => entry.kind === 'model_started');
@@ -247,9 +241,14 @@ test('每次模型请求都重新上报 started 与 received', async () => {
 
 test('工具调用型首包也立即标记 received', async () => {
   const workspace = await makeWorkspace();
-  const provider = await startFixtureProvider(() => ({
-    toolCall: { id: 'call-1', name: 'lookup', arguments: {} }, usage: usageFixture,
-  }));
+  let calls = 0;
+  const provider = await startFixtureProvider(() => {
+    calls += 1;
+    if (calls === 1) {
+      return { toolCall: { id: 'call-1', name: 'lookup', arguments: {} }, usage: usageFixture };
+    }
+    return { text: '完成', usage: usageFixture };
+  });
   try {
     const host = new SessionHost();
     const recorder = createHostRecorder({ tool: () => ({ text: '结果' }) });
@@ -261,7 +260,6 @@ test('工具调用型首包也立即标记 received', async () => {
         tools: [{ name: 'lookup', description: 'd', parameters: { type: 'object', properties: {} } }],
       }),
       input: { text: '只调工具', images: [] },
-      maxTurns: 1,
     }, recorder);
     const received = events.filter(entry => entry.kind === 'model_received');
     assert.ok(received.length >= 1, '纯工具调用响应必须标记已收到');
@@ -285,7 +283,6 @@ test('ephemeral 运行不需要 agentDir 且不落会话文件', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '一次性', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined, `ephemeral 不应要求 agentDir：${error?.message}`);
     const text = recorder.messages
@@ -324,7 +321,6 @@ test('ephemeral 运行仍能使用宿主工具与流式文本', async () => {
         tools: [{ name: 'lookup', description: 'd', parameters: { type: 'object', properties: {} } }],
       }),
       input: { text: '临时工具', images: [] },
-      maxTurns: 4,
     }, recorder);
     assert.equal(error, undefined);
     const text = events.filter(entry => entry.kind === 'event' && entry.value.text)
@@ -366,7 +362,6 @@ test('ephemeral 仅给 request.messages（文字+图片）时输入只投递一�
           },
         ],
       }),
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined, `不应失败：${error?.message}`);
     const userTexts = provider.requests[0].body.messages
@@ -404,7 +399,6 @@ test('显式 input 时 request.messages 是纯历史种子，末条 user 不被�
         ],
       }),
       input: { text: 'NEW_INPUT', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined);
     const userTexts = provider.requests[0].body.messages
@@ -440,7 +434,6 @@ test('重试只回退当前 attempt，保留此前已成功的轮次文本', asy
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: 'start', images: [] },
-      maxTurns: 8,
     }, recorder.host, (kind, value) => {
       events.push({ kind, value });
       if (kind !== 'event') { return; }
@@ -491,7 +484,6 @@ test('agent 级 auto_retry：半截文本经 textReplacement 清空后只留完�
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '流中断', images: [] },
-      maxTurns: 3,
     }, recorder.host, emit, new AbortController().signal).catch(thrown => thrown);
     assert.equal(error, undefined, `重试应恢复：${error?.message}`);
 
@@ -545,7 +537,6 @@ test('agent 级 auto_retry 成功后不应残留旧错误', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '先失败后成功', images: [] },
-      maxTurns: 3,
     }, recorder.host, (kind, value) => events.push({ kind, value }), new AbortController().signal)
       .catch(thrown => thrown);
     // 成功后不得因为早前那次失败仍抛错。
@@ -567,7 +558,6 @@ test('非 ephemeral 缺少 agentDir 仍然明确报错', async () => {
     config: configFor('http://127.0.0.1:1/v1'),
     request: requestFor(),
     input: { text: '无目录', images: [] },
-    maxTurns: 2,
   }, createHostRecorder().host, () => {}, new AbortController().signal), /agentDir/);
   await host.dispose();
 });
@@ -585,7 +575,6 @@ test('取消失败中的重试不算错误', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '取消重试', images: [] },
-      maxTurns: 2,
     }, recorder, controller.signal);
     await new Promise(resolve => setTimeout(resolve, 120));
     controller.abort();
@@ -616,7 +605,6 @@ test('连接建立阶段的网络错误进入 agent 层重试并最终成功', a
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '网络恢复', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined, `连接错误恢复后不应失败：${error?.message}`);
     assert.ok(provider.requests.length >= 2, '连接错误必须触发重试');
@@ -656,7 +644,6 @@ test('响应头前长时间无返回按 provider 超时重试并最终成功', a
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '超时重试', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined, `超时恢复后不应失败：${error?.message}`);
     assert.ok(provider.requests.length >= 2, '请求超时必须触发重试');
@@ -689,7 +676,6 @@ test('网络错误重试耗尽后把最终错误抛给宿主', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '一直断开', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.ok(error, '网络错误重试耗尽必须抛错');
     assert.match(String(error.message), /connection|socket|other side/i);
@@ -722,7 +708,6 @@ test('取消后不再发起网络重试', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '取消网络重试', images: [] },
-      maxTurns: 2,
     }, recorder, controller.signal);
     // 等第一次请求到达服务端后再取消，保证取消发生在网络失败后的退避期。
     const deadline = Date.now() + 2000;
@@ -757,7 +742,6 @@ test('完成态但没有任何内容块：先自动重试，仍然为空才按 E
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '给个回答', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.ok(error, '零内容完成态重试耗尽后必须报错');
     assert.match(String(error.message), /EMPTY_RESPONSE/);
@@ -794,7 +778,6 @@ test('零内容回合自动重试一次后拿到正文，本轮按成功结束',
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '给个回答', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined, `重试成功后不应报错：${error?.message}`);
     assert.equal(provider.requests.length, 2, '只应重试一次');
@@ -830,7 +813,6 @@ test('流式中途被网络切断只剩思考：自动重试拿到正文，本�
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '回答一下', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined, `重试成功后不应报错：${error?.message}`);
     assert.equal(provider.requests.length, 2, '中断后应只重试一次');
@@ -867,7 +849,6 @@ test('只有思考没有正文：先自动重试，重试用尽才以 no-answer 
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '只思考不回答', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined, `只有思考不是失败：${error?.message}`);
     assert.equal(provider.requests.length, 3, '应先自动重试满预算（首次 + 2 次）');
@@ -906,7 +887,6 @@ test('正常回答不受空回复判定影响', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '正常回答', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined, `正常回答不应失败：${error?.message}`);
     const stops = events.filter(entry => entry.kind === 'event' && entry.value.stop);

@@ -165,7 +165,7 @@ Future<bool> confirmClosingDocuments(
                 if (!requireSaved)
                   TextButton(
                     onPressed: working ? null : () => persist(false),
-                    child: const Text('保留草稿并关闭'),
+                    child: const Text('直接关闭'),
                   ),
                 FilledButton(
                   onPressed: working ? null : () => persist(true),

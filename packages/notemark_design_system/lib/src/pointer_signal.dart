@@ -30,6 +30,30 @@ class NotemarkPointerSignal {
       listener(event);
     }
   }
+
+  final Set<VoidCallback> _dismissListeners = <VoidCallback>{};
+
+  /// 订阅「选区右键菜单已收起」。
+  ///
+  /// 菜单铺满整屏的点击层会吃掉收起它的那一次点击，各选区单元自己的指针逻辑
+  /// 收不到这次点击，只剩「菜单没了、选区还挂着」的停留态。菜单收起后显式广播
+  /// 一次，选区与表内选中才会跟着消失。
+  void addSelectionDismissListener(VoidCallback listener) {
+    _dismissListeners.add(listener);
+  }
+
+  void removeSelectionDismissListener(VoidCallback listener) {
+    _dismissListeners.remove(listener);
+  }
+
+  /// 选区右键菜单收起时调用：各选区单元收起自己的选区。
+  void dispatchSelectionDismiss() {
+    for (final VoidCallback listener in _dismissListeners.toList(
+      growable: false,
+    )) {
+      listener();
+    }
+  }
 }
 
 /// 全应用范围的「窗口失焦」广播。

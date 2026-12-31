@@ -134,12 +134,16 @@ class _EditorMenuSession {
     required this.overlayBox,
     required this.entries,
     required Offset anchor,
+    this.onOutsideTap,
   }) : _rootAnchor = anchor;
 
   final BuildContext owner;
   final OverlayState overlay;
   final RenderBox overlayBox;
   final List<_EditorMenuEntry> entries;
+
+  /// 点击菜单外部收起时调用；菜单项与 Esc 关闭不触发。
+  final VoidCallback? onOutsideTap;
 
   /// 根菜单锚点（Overlay 局部坐标）。
   final Offset _rootAnchor;
@@ -180,8 +184,9 @@ class _EditorMenuSession {
   static Future<String?> show(
     BuildContext context,
     Offset globalPosition,
-    List<_EditorMenuEntry> entries,
-  ) {
+    List<_EditorMenuEntry> entries, {
+    VoidCallback? onOutsideTap,
+  }) {
     final OverlayState? overlay = Overlay.maybeOf(context);
     final RenderBox? box = overlay?.context.findRenderObject() as RenderBox?;
     if (overlay == null || box == null || !box.attached) {
@@ -194,6 +199,7 @@ class _EditorMenuSession {
       overlayBox: box,
       entries: entries,
       anchor: box.globalToLocal(globalPosition),
+      onOutsideTap: onOutsideTap,
     );
     session._openRoot();
     return session._result.future;
@@ -434,7 +440,11 @@ class _EditorMenuSession {
           Positioned.fill(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: close,
+              onTap: () {
+                final VoidCallback? onOutsideTap = this.onOutsideTap;
+                close();
+                onOutsideTap?.call();
+              },
               child: const SizedBox.expand(),
             ),
           ),

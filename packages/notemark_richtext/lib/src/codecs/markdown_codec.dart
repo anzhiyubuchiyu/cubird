@@ -21,12 +21,13 @@ class MarkdownCodec {
     BlockType? previousType;
     final List<BlockNode> blocks = document.blocks.items;
     // 末尾空段落是编辑器固定保留的最后一行，不是正文内容：
-    // 由结尾换行表达，不再单独编码成额外空行。
-    final int contentLength =
-        blocks.isNotEmpty &&
-            RichTextDocument.isTrailingBlankParagraph(blocks.last)
-        ? blocks.length - 1
-        : blocks.length;
+    // 由结尾换行表达，不再单独编码成额外空行。编辑时显式敲出的多个
+    // 末尾空行也一并忽略，Markdown 不表达文末空行。
+    int contentLength = blocks.length;
+    while (contentLength > 0 &&
+        RichTextDocument.isTrailingBlankParagraph(blocks[contentLength - 1])) {
+      contentLength--;
+    }
     for (final BlockNode block in blocks.take(contentLength)) {
       final MarkdownBlockSource? kept = _reusableSource(document, block);
       if (kept != null) {
@@ -129,15 +130,14 @@ class MarkdownCodec {
     }
     final String joined = lines.join('\n');
     for (int i = 0; i + 1 < lines.length; i++) {
-      final String header = lines[i];
-      final String separator = lines[i + 1].trim();
-      if (!header.contains('|') ||
-          !_tableSeparatorPattern.hasMatch(separator)) {
+      final String header = _normalizeTablePipes(lines[i]).trim();
+      final String separator = _normalizeTablePipes(lines[i + 1]).trim();
+      if (!_tableSeparatorPattern.hasMatch(separator)) {
         continue;
       }
       // 表头带首尾竖线，或分隔行自己带竖线，才算表头与分隔行成对；
       // 只有「正文夹一条竖线 + 一条分割线」时不要误判成表格。
-      if (header.trim().startsWith('|') || separator.contains('|')) {
+      if (header.startsWith('|') || separator.contains('|')) {
         return true;
       }
     }
@@ -189,7 +189,7 @@ class MarkdownCodec {
     if (RegExp(r'\[[^\]\n]+\]\([^\)\n]+\)').hasMatch(joined)) {
       features.add('link');
     }
-    if (RegExp(r'\$[^$\n]+\$').hasMatch(joined)) {
+    if (RegExp(r'\$[^$\n]+\$|\\\([^\n]+?\\\)|\\\[[^\]]+?\\\]').hasMatch(joined)) {
       features.add('formula');
     }
     return features.length >= 2;
@@ -613,15 +613,63 @@ class MarkdownCodec {
       return index;
     }
 
-    if (trimmed == r'$$') {
-      final List<String> code = <String>[];
-      index++;
-      while (index < lines.length && lines[index].trim() != r'$$') {
-        code.add(lines[index]);
+    if (trimmed == r'$$' ||
+        trimmed.length > 4 &&
+            trimmed.startsWith(r'$$') &&
+            trimmed.endsWith(r'$$')) {
+      if (trimmed == r'$$') {
+        final List<String> code = <String>[];
         index++;
+        while (index < lines.length && lines[index].trim() != r'$$') {
+          code.add(lines[index]);
+          index++;
+        }
+        if (index < lines.length) {
+          index++;
+        }
+        blocks.add(
+          CodeBlockNode(
+            id: BlockIds.next(),
+            type: BlockType.formula,
+            code: code.join('\n'),
+          ),
+        );
+        return index;
       }
-      if (index < lines.length) {
-        index++;
+      blocks.add(
+        CodeBlockNode(
+          id: BlockIds.next(),
+          type: BlockType.formula,
+          code: trimmed.substring(2, trimmed.length - 2).trim(),
+        ),
+      );
+      return index + 1;
+    }
+
+    final int? bracketFormulaEnd = _bracketFormulaEnd(lines, index);
+    if (bracketFormulaEnd != null) {
+      final List<String> code = <String>[];
+      final String afterOpen = trimmed.substring(2);
+      final int inlineClose = afterOpen.indexOf(r'\]');
+      if (inlineClose >= 0) {
+        code.add(afterOpen.substring(0, inlineClose).trim());
+      } else {
+        final String first = afterOpen.trim();
+        if (first.isNotEmpty) code.add(first);
+        for (int i = index + 1; i < bracketFormulaEnd; i++) {
+          String line = lines[i];
+          if (i == bracketFormulaEnd - 1) {
+            final int close = line.indexOf(r'\]');
+            if (close >= 0) line = line.substring(0, close);
+          }
+          code.add(line);
+        }
+      }
+      while (code.isNotEmpty && code.first.trim().isEmpty) {
+        code.removeAt(0);
+      }
+      while (code.isNotEmpty && code.last.trim().isEmpty) {
+        code.removeLast();
       }
       blocks.add(
         CodeBlockNode(
@@ -630,7 +678,7 @@ class MarkdownCodec {
           code: code.join('\n'),
         ),
       );
-      return index;
+      return bracketFormulaEnd;
     }
 
     final RegExpMatch? heading = RegExp(
@@ -864,6 +912,10 @@ class MarkdownCodec {
     final String trimmed = line.trim();
     return RegExp(r'^(`{3,}|~{3,})').hasMatch(trimmed) ||
         trimmed == r'$$' ||
+        trimmed.length > 4 &&
+            trimmed.startsWith(r'$$') &&
+            trimmed.endsWith(r'$$') ||
+        _bracketFormulaEnd(lines, index) != null ||
         trimmed.startsWith('>') ||
         trimmed.startsWith('#') && RegExp(r'^#{1,6}\s').hasMatch(trimmed) ||
         RegExp(r'^(\s*)([-*+]|\d+[.)])\s+').hasMatch(line) ||
@@ -876,6 +928,27 @@ class MarkdownCodec {
 
   static final _tableOpen = RegExp(r'<table(?=[\s>])', caseSensitive: false);
   static final _tableClose = RegExp(r'</table\s*>', caseSensitive: false);
+
+  /// LaTeX 行间公式 `\[ ... \]` 的结束行（不含）：未闭合或闭合后还有正文时
+  /// 不算公式块，交回普通段落处理，避免把后文整段吞成公式源码。
+  int? _bracketFormulaEnd(List<String> lines, int index) {
+    final String trimmed = lines[index].trim();
+    if (!trimmed.startsWith(r'\[')) return null;
+    final String afterOpen = trimmed.substring(2);
+    final int inlineClose = afterOpen.indexOf(r'\]');
+    if (inlineClose >= 0) {
+      return afterOpen.substring(inlineClose + 2).trim().isEmpty
+          ? index + 1
+          : null;
+    }
+    for (int i = index + 1; i < lines.length; i++) {
+      final String line = lines[i];
+      final int close = line.indexOf(r'\]');
+      if (close < 0) continue;
+      return line.substring(close + 2).trim().isEmpty ? i + 1 : null;
+    }
+    return null;
+  }
 
   /// 仅接受独占行的完整 HTML 表格。未闭合的起始标签不能跨过代码围栏或另一张表。
   static int? _htmlTableEnd(List<String> lines, int index) {
@@ -894,16 +967,25 @@ class MarkdownCodec {
     return null;
   }
 
+  /// 中文输入法常把竖线打成全角 `｜`；仅在表格行内归一，不污染正文。
+  static String _normalizeTablePipes(String line) =>
+      line.contains('｜') ? line.replaceAll('｜', '|') : line;
+
   bool _looksLikeTable(List<String> lines, int index) {
     if (index + 1 >= lines.length) {
       return false;
     }
-    final String header = lines[index].trim();
-    final String separator = lines[index + 1].trim();
-    if (!header.contains('|') || !separator.contains('-')) {
+    final String header = _normalizeTablePipes(lines[index]).trim();
+    final String separator = _normalizeTablePipes(lines[index + 1]).trim();
+    if (!separator.contains('-') || !_tableSeparatorPattern.hasMatch(separator)) {
       return false;
     }
-    return _tableSeparatorPattern.hasMatch(separator);
+    if (header.contains('|')) {
+      return true;
+    }
+    // 单列表格可以省略表头里的竖线，但分隔行必须自带竖线，避免把 setext
+    // 标题下的 `---` 误判成表格。
+    return separator.contains('|');
   }
 
   int _decodeTable(List<String> lines, int index, List<BlockNode> blocks) {
@@ -911,9 +993,11 @@ class MarkdownCodec {
     final List<String> separators = _splitRow(lines[index + 1]);
     int cursor = index + 2;
     final List<List<String>> cellRows = <List<String>>[headerCells];
-    while (cursor < lines.length &&
-        lines[cursor].contains('|') &&
-        lines[cursor].trim().isNotEmpty) {
+    while (cursor < lines.length) {
+      final String rowLine = _normalizeTablePipes(lines[cursor]);
+      if (!rowLine.contains('|') || rowLine.trim().isEmpty) {
+        break;
+      }
       if (_looksLikeTable(lines, cursor) ||
           _htmlTableEnd(lines, cursor) != null) {
         break;
@@ -922,7 +1006,7 @@ class MarkdownCodec {
       cursor++;
     }
     // 外部来源的管道表格经常省略行尾空单元格，列数不齐会错位；统一补到最宽一列。
-    int width = 0;
+    int width = separators.length;
     for (final List<String> row in cellRows) {
       width = row.length > width ? row.length : width;
     }
@@ -930,7 +1014,11 @@ class MarkdownCodec {
       for (final List<String> row in cellRows)
         <TableCell>[
           for (int c = 0; c < width; c++)
-            TableCell(inlines: parseInline(c < row.length ? row[c] : '')),
+            TableCell(
+              inlines: parseInline(
+                _replaceTableBreaks(c < row.length ? row[c] : ''),
+              ),
+            ),
         ],
     ];
     final List<BlockAlignment> aligns = <BlockAlignment>[
@@ -956,8 +1044,14 @@ class MarkdownCodec {
     return cursor - index;
   }
 
+  /// 表格单元格里的 `<br>` 表示格内换行，而不是字面标签。
+  static String _replaceTableBreaks(String text) => text.replaceAll(
+    RegExp(r'<br\s*/?>', caseSensitive: false),
+    '\n',
+  );
+
   List<String> _splitRow(String line) {
-    String trimmed = line.trim();
+    String trimmed = _normalizeTablePipes(line).trim();
     if (trimmed.startsWith('|')) {
       trimmed = trimmed.substring(1);
     }
@@ -966,13 +1060,63 @@ class MarkdownCodec {
     }
     final cells = <String>[];
     var cell = StringBuffer();
+    int codeFence = 0;
+    int dollarFence = 0;
+    bool inParenMath = false;
     for (var i = 0; i < trimmed.length; i++) {
-      final char = trimmed[i];
+      final String char = trimmed[i];
       if (char == '\\' && i + 1 < trimmed.length) {
-        final next = trimmed[++i];
-        if (next != '|') cell.write('\\');
+        final String next = trimmed[++i];
+        if (next == '|') {
+          cell.write('|');
+          continue;
+        }
+        if (codeFence == 0 &&
+            !inParenMath &&
+            dollarFence == 0 &&
+            next == '(') {
+          inParenMath = true;
+          cell.write(r'\(');
+          continue;
+        }
+        if (codeFence == 0 && inParenMath && next == ')') {
+          inParenMath = false;
+          cell.write(r'\)');
+          continue;
+        }
+        cell.write('\\');
         cell.write(next);
-      } else if (char == '|') {
+        continue;
+      }
+      if (char == '`' && dollarFence == 0 && !inParenMath) {
+        var run = 1;
+        while (i + run < trimmed.length && trimmed[i + run] == '`') {
+          run++;
+        }
+        if (codeFence == 0) {
+          codeFence = run;
+        } else if (codeFence == run) {
+          codeFence = 0;
+        }
+        cell.write(trimmed.substring(i, i + run));
+        i += run - 1;
+        continue;
+      }
+      if (char == r'$' && codeFence == 0 && !inParenMath) {
+        var run = 1;
+        while (i + run < trimmed.length && trimmed[i + run] == r'$') {
+          run++;
+        }
+        if (dollarFence == 0) {
+          dollarFence = run;
+        } else if (dollarFence == run) {
+          dollarFence = 0;
+        }
+        cell.write(trimmed.substring(i, i + run));
+        i += run - 1;
+        continue;
+      }
+      if (char == '|' && codeFence == 0 && dollarFence == 0 && !inParenMath) {
         cells.add(cell.toString().trim());
         cell = StringBuffer();
       } else {
@@ -1242,6 +1386,29 @@ class MarkdownCodec {
             '[${_protectEscapes(match.label, escapes)}](${protect(match.target)})',
           );
           i = match.end - 1;
+          continue;
+        }
+      }
+      if (text[i] == '\\' &&
+          i + 1 < text.length &&
+          text[i + 1] == '(') {
+        // LaTeX 行内公式 `\( ... \)`：等价于 `$ ... $`，公式内容整段保护起来，
+        // 避免 `_`、`*` 等被 Markdown 强调解析吃掉。未闭合时退回普通转义。
+        final int close = text.indexOf(r'\)', i + 2);
+        if (close > i + 2) {
+          buffer.write(r'$');
+          for (int j = i + 2; j < close; j++) {
+            if (text[j] == '\\' && j + 1 < close) {
+              buffer.write(protect(text.substring(j, j + 2)));
+              j++;
+            } else if (text[j] == r'$') {
+              buffer.write(protect(r'$'));
+            } else {
+              buffer.write(text[j]);
+            }
+          }
+          buffer.write(r'$');
+          i = close + 1;
           continue;
         }
       }

@@ -60,7 +60,9 @@ void main() {
           conversationId: conversationId,
           kind: AssistantMemoryKind.fact,
           module: '',
-          text: text,
+          title: deriveMemoryTitle(text),
+          summary: deriveMemorySummary(text),
+          body: text,
           createdMs: 1,
           projectId: projectId,
           turnId: 'turn-$id',
@@ -151,7 +153,7 @@ void main() {
     try {
       final List<AssistantMemoryRecord> left = await SqliteAssistantMemoryStore(
         database,
-      ).search(query: '', limit: -1);
+      ).listAll(includeSuperseded: true);
       expect(left.map((AssistantMemoryRecord record) => record.id), <String>[
         'm-b',
       ]);

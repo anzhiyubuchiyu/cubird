@@ -37,8 +37,8 @@ class AssistantPermissionGate {
   /// [isMutating] 为 false 时任何模式都放行；写入类工具还要求
   /// [allowWrites] 显式授权，避免绕过用户设置。
   ///
-  /// [allowRuntimeMemory] 只为 remember_memory 分支放行运行时记忆写入：
-  /// 它不受文档写权限与执行模式约束，但由宿主显式注入，默认 false。
+  /// [allowRuntimeMemory] 只为 memory_save / memory_revise 分支放行运行时记忆写入：
+  /// 它们不受文档写权限与执行模式约束，但由宿主显式注入，默认 false。
   ///
   /// [dataAccess] 是该工具所属的应用数据域与读/写性质；数据域未授权时直接
   /// 拒绝，优先级高于 [allowRuntimeMemory]、[allowTeam]、命令确认与执行模式。
@@ -56,7 +56,7 @@ class AssistantPermissionGate {
     if (dataAccess != null && !dataPermissions.canAccess(dataAccess)) {
       return PermissionDecision.deny;
     }
-    if (toolName == 'remember_memory') {
+    if (toolName == 'memory_save' || toolName == 'memory_revise') {
       return allowRuntimeMemory
           ? PermissionDecision.allow
           : PermissionDecision.deny;

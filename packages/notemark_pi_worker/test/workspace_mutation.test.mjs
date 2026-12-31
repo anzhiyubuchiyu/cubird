@@ -44,7 +44,10 @@ test('Pi CodeMode 并行失败先返回 cancelled 时，提示核实文件，后
   const tools = sessionTools(runtime, { workspaceGuard: guard }, []);
   let script;
   tools.extensionFactory({ name: 'codemode', factory: createCodemodeExtension({ models: false }) }).factory({
-    registerTool: tool => { script = tool; }, getAllTools: () => [],
+    registerTool: tool => { script = tool; },
+    getAllTools: () => [],
+    getPendingNamespaces: () => [],
+    on() {},
   });
   let nested;
   const ctx = {

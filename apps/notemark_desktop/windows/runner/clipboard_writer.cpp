@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <thread>
 #include <vector>
@@ -63,6 +64,25 @@ std::string BuildCfHtml(const std::string& html) {
 //
 // 失败返回 nullptr；成功时内存所有权交给系统，调用方不得再释放。
 HGLOBAL AllocGlobal(const std::string& bytes) {
+  HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, bytes.size());
+  if (memory == nullptr) {
+    return nullptr;
+  }
+  void* locked = ::GlobalLock(memory);
+  if (locked == nullptr) {
+    ::GlobalFree(memory);
+    return nullptr;
+  }
+  std::memcpy(locked, bytes.data(), bytes.size());
+  ::GlobalUnlock(memory);
+  return memory;
+}
+
+// 二进制位图字节同样放进可交给剪贴板的全局内存。
+HGLOBAL AllocGlobalBytes(const std::vector<uint8_t>& bytes) {
+  if (bytes.empty()) {
+    return nullptr;
+  }
   HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, bytes.size());
   if (memory == nullptr) {
     return nullptr;
@@ -137,28 +157,54 @@ void ClipboardWriter::HandleMethodCall(
       html = *value;
     }
   }
-  if (text.empty() && html.empty()) {
+  std::vector<uint8_t> png;
+  std::vector<uint8_t> dib;
+  std::vector<uint8_t> dibv5;
+  const auto image_it = arguments->find(flutter::EncodableValue("image"));
+  if (image_it != arguments->end()) {
+    if (const auto* image =
+            std::get_if<flutter::EncodableMap>(&image_it->second)) {
+      const auto read_bytes = [&image](const char* key,
+                                       std::vector<uint8_t>& out) {
+        const auto it = image->find(flutter::EncodableValue(key));
+        if (it == image->end()) return;
+        if (const auto* bytes = std::get_if<std::vector<uint8_t>>(&it->second)) {
+          out = *bytes;
+        }
+      };
+      read_bytes("png", png);
+      read_bytes("dib", dib);
+      read_bytes("dibv5", dibv5);
+    }
+  }
+  if (text.empty() && html.empty() && png.empty() && dib.empty() &&
+      dibv5.empty()) {
     result->Error("empty", "nothing to write");
     return;
   }
-  if (Write(text, html)) {
+  if (Write(text, html, png, dib, dibv5)) {
     result->Success();
   } else {
     result->Error("clipboard_busy", "unable to open clipboard");
   }
 }
 
-bool ClipboardWriter::Write(const std::string& text, const std::string& html) {
-  // 读取方读完剪贴板之前会短暂持有它，此时 OpenClipboard 直接失败。
-  // 立刻放弃会丢掉这一次复制，粘贴时粘到旧内容；短暂重试几次再认输。
+bool ClipboardWriter::Write(const std::string& text, const std::string& html,
+                            const std::vector<uint8_t>& png,
+                            const std::vector<uint8_t>& dib,
+                            const std::vector<uint8_t>& dibv5) {
+  // 读取方（剪贴板历史、聊天工具等）读完之前会短暂持有剪贴板；按退避间隔
+  // 重试，避免瞬时占用导致本次写入直接失败。
   bool opened = false;
-  for (int attempt = 0; attempt < 6; attempt++) {
+  for (const int delay_ms : {0, 20, 50, 100, 160}) {
+    if (delay_ms > 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
+    }
     // EmptyClipboard 要将所有权交给有效窗口，后续才能写入多种格式。
     if (::OpenClipboard(owner_)) {
       opened = true;
       break;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(4));
   }
   if (!opened) {
     return false;
@@ -209,6 +255,45 @@ bool ClipboardWriter::Write(const std::string& text, const std::string& html) {
           }
         }
       }
+    }
+    // 位图格式是图片能真正粘出去的关键：Word/聊天框认 CF_DIB / CF_DIBV5，
+    // 浏览器与跨平台程序认注册格式 PNG / image/png。仅有图片时至少要写进一种
+    // 格式才算成功；图文混排时次要位图失败不推翻已写入的文字。
+    bool wrote_bitmap = false;
+    if (!dib.empty()) {
+      HGLOBAL bitmap = AllocGlobalBytes(dib);
+      if (bitmap != nullptr) {
+        if (::SetClipboardData(CF_DIB, bitmap) == nullptr) {
+          ::GlobalFree(bitmap);
+        } else {
+          wrote_bitmap = true;
+        }
+      }
+    }
+    if (!dibv5.empty()) {
+      HGLOBAL bitmap = AllocGlobalBytes(dibv5);
+      if (bitmap != nullptr) {
+        if (::SetClipboardData(CF_DIBV5, bitmap) == nullptr) {
+          ::GlobalFree(bitmap);
+        } else {
+          wrote_bitmap = true;
+        }
+      }
+    }
+    if (!png.empty()) {
+      for (const wchar_t* name : {L"PNG", L"image/png"}) {
+        HGLOBAL encoded = AllocGlobalBytes(png);
+        if (encoded == nullptr) continue;
+        const UINT format = ::RegisterClipboardFormatW(name);
+        if (format == 0 || ::SetClipboardData(format, encoded) == nullptr) {
+          ::GlobalFree(encoded);
+        } else {
+          wrote_bitmap = true;
+        }
+      }
+    }
+    if (text.empty() && html.empty()) {
+      ok = wrote_bitmap;
     }
   }
   ::CloseClipboard();

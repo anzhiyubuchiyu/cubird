@@ -104,7 +104,8 @@ void main() {
         conversationId: 'c1',
         kind: AssistantMemoryKind.fact,
         module: 'notes',
-        text: '关于项目笔记的历史回复',
+        title: '关于项目笔记的历史回复',
+        body: '关于项目笔记的历史回复',
         createdMs: 10,
       ),
     );
@@ -114,25 +115,28 @@ void main() {
         conversationId: 'c1',
         kind: AssistantMemoryKind.preference,
         module: 'todos',
-        text: '待办事项请求',
+        title: '待办事项请求',
+        body: '待办事项请求',
         createdMs: 20,
       ),
     );
 
-    final List<AssistantMemoryRecord> hits = await store.search(query: '笔记 项目');
+    final List<AssistantMemoryRecord> hits = (await store.searchMatches(
+      query: '笔记 项目',
+    )).map((m) => m.record).toList();
     expect(hits, hasLength(1));
     expect(hits.single.id, 'm1');
 
-    final List<AssistantMemoryRecord> replies = await store.search(
+    final List<AssistantMemoryRecord> replies = (await store.searchMatches(
       query: '',
       kinds: <AssistantMemoryKind>{AssistantMemoryKind.fact},
-    );
+    )).map((m) => m.record).toList();
     expect(replies.single.id, 'm1');
 
-    final List<AssistantMemoryRecord> limited = await store.search(
+    final List<AssistantMemoryRecord> limited = (await store.searchMatches(
       query: '',
       limit: 1,
-    );
+    )).map((m) => m.record).toList();
     expect(limited, hasLength(1));
     expect(limited.single.id, 'm2');
   });

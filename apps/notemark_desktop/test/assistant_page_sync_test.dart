@@ -56,12 +56,14 @@ class _Service extends AssistantService {
     String spaceId, {
     String? conversationId,
     String? projectId,
+    bool includeSuperseded = false,
   }) {
     graphReads++;
     return super.memoryGraphSnapshot(
       spaceId,
       conversationId: conversationId,
       projectId: projectId,
+      includeSuperseded: includeSuperseded,
     );
   }
 }
@@ -81,7 +83,6 @@ class _Gateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -159,7 +160,8 @@ void main() {
           conversationId: conversationId,
           projectId: projectId,
           module: '',
-          text: memoryText,
+          title: memoryText,
+          body: memoryText,
           createdMs: 2,
         ),
       );
@@ -450,8 +452,8 @@ void main() {
       () => executor.execute(
         AssistantToolCall(
           id: 'remember',
-          name: 'remember_memory',
-          argumentsJson: jsonEncode({'kind': 'decision', 'text': memoryText}),
+          name: 'memory_save',
+          argumentsJson: jsonEncode({'kind': 'decision', 'body': memoryText}),
         ),
       ),
     ))!;

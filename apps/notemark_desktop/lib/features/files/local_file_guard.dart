@@ -141,7 +141,7 @@ Future<bool> confirmClosingLocalFiles(
           if (!requireSaved)
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, 'draft'),
-              child: const Text('保留草稿并关闭'),
+              child: const Text('直接关闭'),
             ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, 'save'),

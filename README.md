@@ -49,7 +49,7 @@ Cubird 的 AGENT 由 **Pi 运行时（`notemark_pi_worker`）** 与 **Dart 宿�
 - **MCP 全模式支持**：每个服务独立配置连接方式（`STDIO` / `HTTP`）与工具调用方式——直接调用（`direct`）、检索后调用（`deferred`）、脚本调用（`codemode`）或隐藏（`hidden`）。
 - **技能与斜杠命令**：按「内置 `codebase-memory` → 工作区 `.agents/skills` & `.notemark/skills` → 全局与自定义目录 → Pi 兼容目录」发现 `SKILL.md`；输入框支持 `/compact`、提示词模板与 `/skill:<名>`，也可用 `$技能名` 点名注入正文。
 - **按需工具发现**：开启 `tool_search` 后，业务工具按领域延迟加载，配合 `load_tool_group` 批量激活，把上下文留给真正重要的内容。
-- **Pi 生态兼容**：可在设置中按开关显式复用 `~/.pi/agent` 下的全局规则、技能、MCP 服务，并逐项授权加载全局扩展；每轮同时自动加载工作区 `AGENTS.md` / `CLAUDE.md` / `.local.md` 项目规则。
+- **Pi 生态兼容**　Cubird 与 Pi 共用供应商配置和全局规则。可在设置中启用 Pi 技能与 MCP 服务，逐项授权加载全局扩展。每轮同时加载工作区 `AGENTS.md` / `CLAUDE.md` / `.local.md` 项目规则。
 
 **看得见的权限边界**
 
@@ -125,7 +125,9 @@ Cubird 的 AGENT 由 **Pi 运行时（`notemark_pi_worker`）** 与 **Dart 宿�
 - **内容数据根**：`--data-root=<路径>` → `NOTEMARK_DATA_ROOT` → `%APPDATA%\Notemark`
   存放 `registry.db`、`user-settings.db`、`workbench-session.json`、`window-geometry.json`、`logs/`，以及每个空间独立的 `spaces/<spaceId>/`（`space.db`、附件、导出、Pi 会话 `assistant/pi/` 与报文 `assistant/wire/`）。
 - **AI 配置根**：`--ai-data-root=<路径>` → `NOTEMARK_AI_DATA_ROOT` → `%APPDATA%\com.notemark`
-  仅存放 AI 偏好与供应商档案（`user-settings.db`）、跨空间 `skills/` 与 `prompts/`，体积稳定，便于独立备份迁移；API Key 与敏感凭据存系统安全存储。
+  存放应用内 AI 偏好（`user-settings.db`）与跨空间的 `skills/`、`prompts/`。
+- **Pi 全局目录**　`PI_CODING_AGENT_DIR` → `~/.pi/agent`
+  `models.json` 保存供应商和模型定义，`auth.json` 保存 API Key 和 OAuth 凭据，`settings.json` 保存默认模型、推理档位与上下文压缩配置。设置页的「重新读取」会加载 Pi CLI 写入的配置。
 
 ### 快速开始
 
@@ -195,6 +197,7 @@ apps\notemark_desktop\installer\build-boxed.cmd
    - `build-boxed.cmd -SkipBuild [-ReleaseDir "<目录>"]`：仅复用现有 Release 目录打包为单文件（基于 Enigma Virtual Box，免费可商用；执行完整构建时 `-ReleaseDir` 无效）。
 5. **安装与分发说明**：
    - 安装包按当前用户装到 `%LOCALAPPDATA%\Programs\Cubird`，无需管理员权限；安装时默认把 `{app}\notemark_pi_cli` 加入当前用户 PATH 并记录到 `HKCU\Software\Notemark\PiCliPathEntry`（换目录升级或取消勾选时会先移除旧记录），供 `magpie` 等独立网关识别 `pi`（已运行的网关需重启后生效）。卸载时先移除对应 PATH 项并清理安装器注册表记录，卸载完成后可交互确认是否同时删除 `%APPDATA%\Notemark`、`%APPDATA%\com.notemark` 以及单文件版残留的 `%LOCALAPPDATA%\Notemark\pi-cli`（静默卸载默认全部保留）。
+   - 覆盖升级直接运行新版本安装包即可：应用退出后 Pi worker 与 Codebase Memory 引擎可能仍留在安装目录并占用文件，而 Inno 的「关闭应用程序」只处理有窗口的进程，因此安装器在复制文件前按安装目录路径结束这些进程（先请求关闭让应用落盘，超时再强制结束进程树，失败时提示到任务管理器结束）。按路径过滤不会误伤单独安装在 `%LOCALAPPDATA%\Programs\codebase-memory-mcp` 的同名引擎。应用侧把子进程放进 kill-on-close 的 Job 对象，退出或崩溃时一并结束，不再遗留占文件的进程。
    - 单文件 `boxed` 版在首次启动时后台将 `pi.exe`、`pi.cmd` 与 `notemark_pi_worker.exe` 释放到 `%LOCALAPPDATA%\Notemark\pi-cli`（按 SHA-256 清单幂等校验）并加入当前用户 PATH，供外部独立网关识别（已运行的网关需重启后生效）；可通过 `Cubird-<版本>-boxed.exe --cleanup-pi-cli` 移除该释放目录（父目录为空时一并清理）及对应 PATH 项。
    - 当前产物未签名，正式分发需配置代码签名证书（单文件版须在打包后再签名）；Inno Setup 6.5+ 商业分发前需确认其许可策略。
    - `flutter_windows.dll` 不可加 UPX 壳，`data\app.so` 为 ELF 格式，依靠 Dart 混淆保护；Enigma Virtual Box 并非加密保护。

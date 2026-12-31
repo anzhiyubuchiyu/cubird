@@ -75,6 +75,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
 
     await tester.pumpWidget(
@@ -148,6 +149,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
 
     await tester.pumpWidget(
@@ -306,6 +308,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
 
     await tester.pumpWidget(
@@ -379,6 +382,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     final SpaceRegistryDocument registry = (await tester.runAsync(
       () => dependencies.registry.load(),
@@ -475,6 +479,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     final SpaceRegistryDocument registry = (await tester.runAsync(
       () => dependencies.registry.load(),
@@ -623,6 +628,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     final SpaceRegistryDocument document = await dependencies.registry.load();
     final String spaceId = document.activeSpace!.id;
@@ -689,6 +695,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
 
     await tester.pumpWidget(
@@ -801,6 +808,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
 
     // 1100 逻辑宽时右栏默认收起，入口只剩工具栏的侧栏开关。
@@ -871,6 +879,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     await tester.pumpWidget(
       ProviderScope(
@@ -951,6 +960,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     await tester.pumpWidget(
       ProviderScope(
@@ -1011,6 +1021,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     await tester.runAsync(
       () => service.saveConfig(
@@ -1116,6 +1127,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     // 长供应商名 + 长模型名 + 深目录，模拟真实侧栏最坏情况。
     await service.saveConfig(
@@ -1206,6 +1218,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     await service.saveConfig(
       const AiProviderConfig(
@@ -1288,6 +1301,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
 
     await tester.pumpWidget(
@@ -1312,28 +1326,24 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    // 供应商配置收敛进 AI 标签页：列表行进入编辑页，不再弹「模型供应商」对话框。
-    expect(find.text('AI 配置'), findsOneWidget);
+    // 供应商配置收敛进 AI 标签页：新建或编辑均进入 Pi 供应商编辑页，不再弹旧对话框。
+    expect(find.text('模型与供应商'), findsOneWidget);
     expect(find.text('模型供应商'), findsNothing);
-    await tester.tap(find.text('自定义'));
+    await tester.tap(find.byKey(const ValueKey<String>('ai-profiles-new')));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey<String>('ai-provider-editor')),
       findsOneWidget,
     );
 
-    await tester.tap(find.text('Chat Completions').last);
+    await tester.tap(find.text('OpenAI Completions').last);
     await tester.pumpAndSettle();
-    expect(find.text('Responses'), findsWidgets);
-    expect(find.text('Messages'), findsWidgets);
+    expect(find.text('OpenAI Responses'), findsWidgets);
+    expect(find.text('Anthropic Messages'), findsWidgets);
+    expect(find.text('Google Generative AI'), findsWidgets);
+    expect(find.text('OpenAI Codex Responses'), findsWidgets);
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const ValueKey<String>('provider-preset')));
-    await tester.pumpAndSettle();
-    expect(find.text('ChatGPT 登录'), findsWidgets);
-    expect(find.text('OpenAI'), findsNothing);
-    expect(find.text('DeepSeek'), findsNothing);
   });
 
   testWidgets('输入框 Enter 发送，Shift+Enter 换行', (WidgetTester tester) async {
@@ -1361,6 +1371,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
 
     await tester.pumpWidget(
@@ -1434,6 +1445,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
 
     await tester.pumpWidget(
@@ -1534,6 +1546,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     await tester.pumpWidget(
       ProviderScope(
@@ -1685,6 +1698,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     final SpaceRegistryDocument registry = (await tester.runAsync(
       () => dependencies.registry.load(),
@@ -1848,6 +1862,7 @@ void main() {
     final AssistantService service = AssistantService(
       paths: dependencies.paths,
       secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
     );
     addTearDown(service.dispose);
 
@@ -1938,5 +1953,140 @@ void main() {
 
     expect(checkOf(profileB), findsOneWidget, reason: '切换后应停在供应商 B');
     expect(checkOf(profileA), findsNothing, reason: '不应跳回供应商 A');
+  });
+
+  testWidgets('对话输入区模型设置打开新版 Pi 供应商编辑页，宽窄视口无溢出且保存即时生效', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const ui.Size(1200, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final Directory root = Directory.systemTemp.createTempSync(
+      'notemark_assistant_model_editor_',
+    );
+    addTearDown(() {
+      try {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      } on FileSystemException {
+        // 临时目录由系统清理。
+      }
+    });
+    final AppDiagnostics diagnostics = AppDiagnostics();
+    final AppDependencies dependencies = (await tester.runAsync(
+      () => createDependencies(
+        AppEnvironment(
+          dataRoot: root.path,
+          appVersion: 'test',
+          platformLabel: 'test',
+        ),
+        diagnostics,
+      ),
+    ))!;
+    final AssistantService service = AssistantService(
+      paths: dependencies.paths,
+      secureStorage: _MemorySecureStorage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
+    );
+    addTearDown(service.dispose);
+
+    await tester.runAsync(() async {
+      await service.savePiProvider(
+        const PiProviderEntry(
+          id: 'my-gateway',
+          name: '测试网关',
+          baseUrl: 'https://example.test/v1',
+          api: 'openai-completions',
+          models: <PiModelEntry>[
+            PiModelEntry(id: 'old-model', name: '旧模型'),
+          ],
+        ),
+        apiKey: r'$TEST_GATEWAY_KEY',
+        makeDefaultFirstModel: true,
+      );
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDependenciesProvider.overrideWithValue(dependencies),
+          assistantServiceProvider.overrideWithValue(service),
+        ],
+        child: const MaterialApp(home: Scaffold(body: AssistantPage())),
+      ),
+    );
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+
+    // 从输入区模型弹层打开模型设置：应进入新版 Pi 供应商编辑器而非旧对话框。
+    await tester.tap(find.byTooltip('模型与推理档位'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('assistant-model-menu-row')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('assistant-model-open-settings')),
+    );
+    await tester.pumpAndSettle();
+
+    final Finder editor = find.byKey(const ValueKey<String>('ai-provider-editor'));
+    expect(editor, findsOneWidget);
+    expect(find.text('模型供应商'), findsNothing);
+    final Rect wideRect = tester.getRect(editor);
+    expect(wideRect.left, greaterThanOrEqualTo(0));
+    expect(wideRect.right, lessThanOrEqualTo(1200));
+    expect(wideRect.top, greaterThanOrEqualTo(0));
+    expect(wideRect.bottom, lessThanOrEqualTo(820));
+    expect(tester.takeException(), isNull);
+
+    // 切到窄视口验证响应式布局不溢出。
+    tester.view.physicalSize = const ui.Size(760, 720);
+    await tester.pumpAndSettle();
+    final Rect narrowRect = tester.getRect(editor);
+    expect(narrowRect.left, greaterThanOrEqualTo(0));
+    expect(narrowRect.right, lessThanOrEqualTo(760));
+    expect(narrowRect.top, greaterThanOrEqualTo(0));
+    expect(narrowRect.bottom, lessThanOrEqualTo(720));
+    expect(tester.takeException(), isNull);
+
+    // 修改模型并保存：弹窗关闭、模型胶囊与 Pi 配置同步更新。
+    tester.view.physicalSize = const ui.Size(1200, 820);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('provider-model-id-0')),
+      'new-model',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('provider-model-name-0')),
+      '新模型',
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('provider-save')));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pumpAndSettle();
+
+    expect(editor, findsNothing);
+    expect(find.text('Pi 配置已保存'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byTooltip('模型与推理档位'),
+        matching: find.textContaining('new-model'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      service.cachedPiSnapshot?.providers['my-gateway']
+          ?.modelById('new-model')
+          ?.name,
+      '新模型',
+    );
+    expect(service.cachedPiSnapshot?.rawApiKeyFor('my-gateway'), r'$TEST_GATEWAY_KEY');
+    expect(tester.takeException(), isNull);
   });
 }

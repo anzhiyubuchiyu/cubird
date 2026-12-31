@@ -38,7 +38,6 @@ class _NoticeGateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -95,7 +94,6 @@ class _AutoWakeGateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -141,7 +139,11 @@ void main() {
   setUp(() async {
     root = Directory.systemTemp.createTempSync('notemark_agent_notice_');
     paths = NotemarkV2PathsImpl(root.path);
-    service = AssistantService(paths: paths, secureStorage: _Storage());
+    service = AssistantService(
+      paths: paths,
+      secureStorage: _Storage(),
+      piGlobalAgentDir: '${root.path}${Platform.pathSeparator}pi-agent',
+    );
     final NotemarkDatabase database = NotemarkDatabase.openSpace(
       paths.databaseFile(spaceId),
     );

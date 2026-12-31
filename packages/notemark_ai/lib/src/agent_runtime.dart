@@ -8,27 +8,6 @@ import 'models.dart';
 import 'pi_worker_gateway.dart';
 import 'providers.dart';
 
-/// 达到运行轮次上限时的结束文案。
-///
-/// Pi worker 用这段文案作为本轮被截断的停止原因；宿主据此把上限停止与
-/// 真正的运行失败区分开。
-const String assistantTurnLimitStopMessage = '达到运行轮次上限，已停止。';
-
-/// 本轮因达到运行轮次上限被截断。
-///
-/// 截断不是失败：本轮已经生成并落库的助手消息、思考、工具调用与提问回答
-/// 仍然有效。调用方保留这些内容，仅把上限提示作为界面状态展示。
-class AssistantTurnLimitStop extends AssistantChatException {
-  const AssistantTurnLimitStop([super.message = assistantTurnLimitStopMessage]);
-}
-
-/// 判断错误是否是轮次上限停止；异常类型与 worker 文案两种形态都认。
-bool isAssistantTurnLimitStop(Object? error) {
-  if (error is AssistantTurnLimitStop) return true;
-  if (error == null) return false;
-  return '$error'.contains('达到运行轮次上限');
-}
-
 /// 工具执行器：返回给 Pi Agent 的工具结果文本。
 abstract interface class AssistantToolExecutor {
   Future<String> execute(AssistantToolCall call);
@@ -207,10 +186,9 @@ class AssistantRunEvent {
   /// 后台命令状态更新；非命令事件为 null。
   final AssistantBackgroundCommand? command;
 
-  /// 提前收尾的种类（`turn-limit` / `repeat-guard`）；空表示没有提前收尾。
+  /// 提前收尾的种类（`repeat-guard` / `max-tokens` / `no-answer`）；空表示没有提前收尾。
   ///
-  /// 提前收尾不是失败：本轮已经产出的回答仍然有效，模型只是被上限或防死循环
-  /// 保护截断了一次。
+  /// 提前收尾不是失败：本轮已经产出的回答仍然有效，模型只是被保护机制截断了一次。
   final String stopKind;
 
   /// 提前收尾的原因文案；为空表示本轮正常结束。
@@ -219,12 +197,8 @@ class AssistantRunEvent {
   /// 工具/技能集合相对上一次用户请求的变化；本轮没有变化时为 null。
   final AssistantCapabilityChange? capabilityChange;
 
-  /// 本轮是否因达到运行轮次上限被截断。
-  bool get stoppedAtTurnLimit =>
-      stopKind == 'turn-limit' || isAssistantTurnLimitStop(error);
-
-  /// 本轮是否被提前收尾（轮次上限或重复调用保护）。
-  bool get stoppedEarly => stopKind.isNotEmpty || stoppedAtTurnLimit;
+  /// 本轮是否被提前收尾。
+  bool get stoppedEarly => stopKind.isNotEmpty;
 }
 
 /// 完整 Agent 循环只由 Pi worker 执行。
@@ -232,7 +206,6 @@ class AssistantAgentRuntime {
   AssistantAgentRuntime({
     required this.gateway,
     required this.executor,
-    this.maxTurns = 128,
     this.maxRepeatedCalls = defaultMaxRepeatedCalls,
   });
 
@@ -244,7 +217,6 @@ class AssistantAgentRuntime {
 
   final AssistantChatGateway gateway;
   final AssistantToolExecutor executor;
-  final int maxTurns;
   final int maxRepeatedCalls;
 
   /// 运行一轮 Pi 会话。
@@ -269,7 +241,6 @@ class AssistantAgentRuntime {
       return value.runAgent(
         request,
         executor: executor,
-        maxTurns: maxTurns,
         maxRepeatedCalls: maxRepeatedCalls,
         cancellation: cancellation,
         goalContinuation: goalContinuation,

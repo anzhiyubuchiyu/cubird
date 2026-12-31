@@ -15,6 +15,7 @@ import '../core/model/list_numbering.dart';
 import '../core/model/rich_text_document.dart';
 import '../core/model/table_model.dart';
 import '../mermaid/widgets/mermaid_diagram.dart';
+import 'formula_view.dart';
 import 'image_source.dart';
 import 'inline_code_style.dart';
 import 'inline_tokens.dart';
@@ -549,7 +550,13 @@ class _NotemarkMarkdownViewState extends State<NotemarkMarkdownView> {
   /// 这类选区不经过外层选区容器，字形选区变了但高亮层收不到信号，必须由
   /// 表格自己的信号驱动重绘，字符级选区才看得见。外层容器的选区信号仍然
   /// 并入，拖选同一格内移动端点时也能刷新。
-  Widget _selectableText(Widget child, {Listenable? repaint}) {
+  /// [backdrop] 为 false 时不铺选区高亮层：跨格拖选时整格底色已经由格子的
+  /// 容器铺好，再叠一层字形选区会出现两层高亮重合闪烁。
+  Widget _selectableText(
+    Widget child, {
+    Listenable? repaint,
+    bool backdrop = true,
+  }) {
     if (!widget.selectable) return child;
     final Listenable? outer = SelectionHighlightScope.of(context);
     final Listenable? merged = repaint == null
@@ -557,7 +564,11 @@ class _NotemarkMarkdownViewState extends State<NotemarkMarkdownView> {
         : (outer == null
               ? repaint
               : Listenable.merge(<Listenable>[repaint, outer]));
-    return NotemarkSelectionBackdrop(repaint: merged, child: child);
+    return NotemarkSelectionBackdrop(
+      repaint: merged,
+      enabled: backdrop,
+      child: child,
+    );
   }
 
   Widget _fallback(BuildContext context, String text) {
@@ -607,8 +618,9 @@ class _NotemarkMarkdownViewState extends State<NotemarkMarkdownView> {
       case BlockType.toggle:
         return _renderBlockquote(context, block, body);
       case BlockType.codeBlock:
-      case BlockType.formula:
         return _renderCode(context, block as CodeBlockNode);
+      case BlockType.formula:
+        return _renderFormula(block as CodeBlockNode, body);
       case BlockType.mermaid:
         return _renderMermaid(context, block as CodeBlockNode);
       case BlockType.divider:
@@ -769,28 +781,27 @@ class _NotemarkMarkdownViewState extends State<NotemarkMarkdownView> {
   Widget _renderCode(BuildContext context, CodeBlockNode block) {
     final ThemeData theme = Theme.of(context);
     final TextStyle mono = _monoStyle(theme);
-    return _BlockSelectionHighlight(
-      contentLength: block.code.length,
-      builder: (BuildContext context, bool selected) => Container(
-        key: ValueKey<String>('markdown-block-surface-${block.id}'),
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          // 整块被选区完整覆盖时铺与正文同源的不透明选区实色，并把代码块
-          // 原有的灰底让出去：整块只有这一层颜色，落在什么背景上都和正文
-          // 选区一样深，同一片选区里不会一块深一块浅。只有块内部分字符在
-          // 选区里时保持灰底，字符选区按字画在它上面，看得出选中哪几个字。
-          color: selected
-              ? AppSelectionStyle.blockSurfaceFill(context)
-              : theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-            color: selected
-                ? AppSelectionStyle.blockBorder(context)
-                : Colors.transparent,
-          ),
-        ),
-        child: _selectableText(Text(block.code, style: mono)),
+    return Container(
+      key: ValueKey<String>('markdown-block-surface-${block.id}'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(6),
+        // 透明描边保留原来的 1px 边框宽度，选中前后布局尺寸不变。
+        border: Border.all(color: Colors.transparent),
+      ),
+      child: _selectableText(Text(block.code, style: mono)),
+    );
+  }
+
+  Widget _renderFormula(CodeBlockNode block, TextStyle body) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+      child: FormulaView(
+        source: block.code,
+        display: true,
+        textStyle: body.copyWith(fontStyle: FontStyle.normal),
       ),
     );
   }
@@ -1084,6 +1095,8 @@ class _NotemarkMarkdownViewState extends State<NotemarkMarkdownView> {
                         style: style,
                       ),
                       repaint: cellHighlight,
+                      // 跨格整格选中时只留整格底色，不再叠一层字形选区。
+                      backdrop: !cellSelected,
                     ),
                   ),
                 ),
@@ -1308,10 +1321,16 @@ class _NotemarkMarkdownViewState extends State<NotemarkMarkdownView> {
         style = style.copyWith(color: theme.colorScheme.primary);
       }
       if (inline.formula) {
-        style = style.copyWith(
-          fontStyle: FontStyle.italic,
-          color: theme.colorScheme.secondary,
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: FormulaView(
+              source: inline.text,
+              textStyle: style.copyWith(fontStyle: FontStyle.normal),
+            ),
+          ),
         );
+        continue;
       }
       final String? link = inline.link;
       if (link != null && link.isNotEmpty) {
@@ -1356,97 +1375,6 @@ class _NotemarkMarkdownViewState extends State<NotemarkMarkdownView> {
       }
     }
     return TextSpan(style: base, children: spans);
-  }
-}
-
-/// 容器块（代码块、公式块）的选区感知：整块被选区完整覆盖时给出区域级反馈。
-///
-/// 这些块内部只有字形参与选区绘制，块自身的底色、留白与边界不参与，拖选
-/// 跨过时只能看到几行细条，看不出「整块已被选中」。这里用
-/// [SelectionListener] 包住块内容，从所在选区容器读出局部字符区间：区间覆盖
-/// 整块全文时交给 [builder] 换成整块选区底色并描边。
-///
-/// 只有块内部分字符在区间里时不铺整块底色：容器保持原有灰底，字符选区由
-/// 块内高亮层按字绘制。否则整块底色与字符选区同色，任何单字选择都会被整块
-/// 底色吞掉，看起来像只能整块选中。
-///
-/// 判定用字符区间而不是选区状态：选区从下往上拖、跨过多段文字时，状态会在
-/// 各段之间反复重算，区间本身更稳定。
-///
-/// 只读不改选中：它不消费任何选区事件，外层选区容器照常处理拖选与复制。
-class _BlockSelectionHighlight extends StatefulWidget {
-  const _BlockSelectionHighlight({
-    required this.contentLength,
-    required this.builder,
-  });
-
-  /// 块内可复制内容的字符数：局部区间覆盖满这个长度才算整块被选中。
-  final int contentLength;
-
-  /// 传入当前块是否被选区完整覆盖，返回块内容。
-  final Widget Function(BuildContext context, bool selected) builder;
-
-  @override
-  State<_BlockSelectionHighlight> createState() =>
-      _BlockSelectionHighlightState();
-}
-
-class _BlockSelectionHighlightState extends State<_BlockSelectionHighlight> {
-  final SelectionListenerNotifier _notifier = SelectionListenerNotifier();
-
-  /// 最近一次判定出的「整块被选区完整覆盖」；[SelectionListener] 通知时更新。
-  bool _selected = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _notifier.addListener(_handleSelectionChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant _BlockSelectionHighlight oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // 块内文字变了（流式输出、换内容）要重算一次：全文长度变化后，原来
-    // 的判定可能已经不对。这里直接写字段，不走 setState：本轮 build
-    // 就在去更新，在 build 阶段标脏会报错。
-    if (oldWidget.contentLength != widget.contentLength) {
-      _selected = _isFullyCovered();
-    }
-  }
-
-  @override
-  void dispose() {
-    _notifier.removeListener(_handleSelectionChanged);
-    _notifier.dispose();
-    super.dispose();
-  }
-
-  void _handleSelectionChanged() {
-    if (!mounted || !_notifier.registered) return;
-    final bool selected = _isFullyCovered();
-    if (selected == _selected) return;
-    setState(() => _selected = selected);
-  }
-
-  /// 块内字符是否全部落在选区里。
-  ///
-  /// 选区起点在块之前、终点在块之后时，块内整段被选中，区间是 0 到全文长度；
-  /// 在块内起拖并覆盖到块末时结果相同。只选中块内一部分字符时，区间两头不会
-  /// 同时贴住块首与块末。
-  bool _isFullyCovered() {
-    if (widget.contentLength <= 0) return false;
-    final SelectedContentRange? range = _notifier.selection.range;
-    if (range == null) return false;
-    return math.min(range.startOffset, range.endOffset) <= 0 &&
-        math.max(range.startOffset, range.endOffset) >= widget.contentLength;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SelectionListener(
-      selectionNotifier: _notifier,
-      child: widget.builder(context, _selected),
-    );
   }
 }
 
@@ -1543,10 +1471,21 @@ class _WholeTableSelectionContainerState
     // 应用任何地方按下都要判断这张表是否该让位：不只是本视图内的正文，
     // 侧栏、菜单、对话框里的点击同样要收起表内选中。
     NotemarkPointerSignal.instance.addListener(_handleGlobalPointerDown);
+    // 选区右键菜单收起时同样收起表内选中：那一次点击被菜单的点击层吃掉，
+    // 本容器收不到，只能由菜单显式广播。
+    NotemarkPointerSignal.instance.addSelectionDismissListener(
+      _handleSelectionDismiss,
+    );
   }
 
   void _handleGlobalPointerDown(PointerDownEvent event) {
+    // 菜单展开期间点菜单项不算「点到别处」：整表选中要给菜单里的复制让路。
+    if (NotemarkSelectionMenuGuard.isOpen) return;
     _delegate.clearIfOutside(event.position);
+  }
+
+  void _handleSelectionDismiss() {
+    if (mounted) _delegate.clearInternalSelection();
   }
 
   RenderParagraph? _paragraphOf(int cell) {
@@ -1753,6 +1692,9 @@ class _WholeTableSelectionContainerState
   @override
   void dispose() {
     NotemarkPointerSignal.instance.removeListener(_handleGlobalPointerDown);
+    NotemarkPointerSignal.instance.removeSelectionDismissListener(
+      _handleSelectionDismiss,
+    );
     widget.registry.remove(_delegate);
     _delegate.removeListener(_handleSelectionChanged);
     _delegate.dispose();

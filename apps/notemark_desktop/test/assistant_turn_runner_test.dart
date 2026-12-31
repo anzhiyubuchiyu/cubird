@@ -328,31 +328,6 @@ void main() {
     runner.stream.dispose();
   });
 
-  test('轮次上限停止记为截断：保留已生成内容，不算运行错误', () async {
-    final StreamController<ChatChunk> chunks = StreamController<ChatChunk>();
-    final AssistantTurnRunner runner = AssistantTurnRunner(
-      spaceId: 'space',
-      conversationId: 'conversation',
-      model: 'fixture',
-      cancellation: AssistantRunCancellation(),
-      starter: () => chunks.stream,
-    );
-    runner.start();
-    chunks
-      ..add(const ChatChunk(reasoning: '先查资料'))
-      ..add(const ChatChunk(text: '已完成一半'));
-    chunks.addError(const AssistantTurnLimitStop());
-    await chunks.close();
-
-    final AssistantTurnOutcome outcome = await runner.done;
-    expect(outcome.stoppedAtTurnLimit, isTrue);
-    expect(outcome.runError, isNull, reason: '截断不是失败，不产生运行错误');
-    expect(outcome.content, '已完成一半', reason: '已生成正文完整保留');
-    expect(outcome.reasoning, '先查资料', reason: '已生成思考同样保留');
-    expect(runner.isRunning, isFalse);
-    runner.stream.dispose();
-  });
-
   test('重复调用保护提前收尾：记录结束原因，不算运行错误', () async {
     final StreamController<ChatChunk> chunks = StreamController<ChatChunk>();
     final AssistantTurnRunner runner = AssistantTurnRunner(

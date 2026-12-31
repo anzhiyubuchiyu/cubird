@@ -108,7 +108,7 @@ void main() {
       error: '草稿写入失败',
     );
     final _GuardResult result = await _openGuard(tester, <_FakeEditor>[editor]);
-    await tester.tap(find.text('保留草稿并关闭'));
+    await tester.tap(find.text('直接关闭'));
     await tester.pumpAndSettle();
 
     expect(result.value, isFalse);
@@ -120,7 +120,7 @@ void main() {
   testWidgets('保留草稿成功允许关闭，不保存正文', (WidgetTester tester) async {
     final _FakeEditor editor = _FakeEditor('doc');
     final _GuardResult result = await _openGuard(tester, <_FakeEditor>[editor]);
-    await tester.tap(find.text('保留草稿并关闭'));
+    await tester.tap(find.text('直接关闭'));
     await tester.pumpAndSettle();
 
     expect(result.value, isTrue);
@@ -134,7 +134,7 @@ void main() {
       editor,
     ], requireSaved: true);
 
-    expect(find.text('保留草稿并关闭'), findsNothing);
+    expect(find.text('直接关闭'), findsNothing);
     expect(find.text('保存并关闭'), findsNothing);
     expect(find.text('此窗口有未保存的修改。保存后可在新窗口打开。'), findsOneWidget);
     await tester.tap(find.text('保存并打开'));
@@ -202,7 +202,7 @@ void main() {
     );
     expect(
       tester
-          .widget<TextButton>(find.widgetWithText(TextButton, '保留草稿并关闭'))
+          .widget<TextButton>(find.widgetWithText(TextButton, '直接关闭'))
           .onPressed,
       isNull,
     );
@@ -272,7 +272,7 @@ void main() {
         WorkbenchTab(id: 'duplicate', path: '/documents/doc', title: '重复标签'),
       ],
     );
-    await tester.tap(find.text('保留草稿并关闭'));
+    await tester.tap(find.text('直接关闭'));
     await tester.pumpAndSettle();
 
     expect(result.value, isTrue);

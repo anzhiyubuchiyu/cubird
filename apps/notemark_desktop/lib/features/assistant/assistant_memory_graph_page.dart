@@ -15,6 +15,8 @@ import 'assistant_memory_graph_levels.dart';
 import 'assistant_memory_graph_mindmap.dart';
 import 'assistant_memory_graph_projection.dart';
 import 'assistant_memory_graph_view.dart';
+import 'assistant_memory_pages_view.dart';
+import 'assistant_memory_proposals_view.dart';
 import 'assistant_navigation_pane.dart';
 import 'assistant_service.dart';
 import 'memory_module_init.dart';
@@ -81,6 +83,8 @@ class _AssistantMemoryGraphPageState
   AssistantGraphLens _lens = AssistantGraphLens.memory;
 
   bool _showRelations = true;
+  bool _includeSuperseded = false;
+  int _pendingProposals = 0;
   bool _loading = true;
   bool _reading = false;
   CodeGraph? _graph;
@@ -208,7 +212,16 @@ class _AssistantMemoryGraphPageState
         try {
           final AssistantService service = ref.read(assistantServiceProvider);
           final AssistantMemoryGraphSnapshot data = await service
-              .memoryGraphSnapshot(spaceId);
+              .memoryGraphSnapshot(
+                spaceId,
+                includeSuperseded: _includeSuperseded,
+              );
+          final int pendingProposals = await service.countPendingMemoryProposals(
+            spaceId,
+            projectId: _projectId == ProjectDescriptor.defaultId
+                ? ''
+                : _projectId,
+          );
           final List<ProjectDescriptor> projects = await service.listProjects(
             spaceId,
           );
@@ -241,6 +254,7 @@ class _AssistantMemoryGraphPageState
           if (oldRoot != null && oldRoot != newRoot) _applyProject(_projectId);
           setState(() {
             _snapshot = data;
+            _pendingProposals = pendingProposals;
             _projects = projects;
             _conversationTitles = conversationTitles;
             _loading = false;
@@ -376,7 +390,7 @@ class _AssistantMemoryGraphPageState
   /// 打开一个模型节点会话：归纳与写入都由 Agent 完成。
   ///
   /// [reinitializing] 决定提示词：初始化沿用首次归纳，重建沿用重新归纳并要求
-  /// 覆盖现有模块清单。会话预填模块树规则，模型用 initialize_memory_modules
+  /// 覆盖现有模块清单。会话预填模块树规则，模型用 memory_modules(action: "initialize")
   /// 提交；写入后图谱经记忆变更流自动刷新。页面本身不跑模型，也不显示归纳错误。
   Future<void> _openModuleAgent({required bool reinitializing}) async {
     final String? spaceId = _spaceId;
@@ -468,6 +482,7 @@ class _AssistantMemoryGraphPageState
     );
     final AssistantMemoryGraphSnapshot scoped = base.scope(
       projectId: input.projectId,
+      includeSuperseded: _includeSuperseded,
     );
     _projection = AssistantMemoryGraphProjection(
       memory: scoped,
@@ -588,10 +603,106 @@ class _AssistantMemoryGraphPageState
     final AssistantService service = ref.read(assistantServiceProvider);
     await showNotemarkDialog<void>(
       context: context,
-      builder: (BuildContext context) =>
-          AssistantMemoryGraphDialog(service: service, spaceId: spaceId),
+      builder: (BuildContext context) => AssistantMemoryGraphDialog(
+        service: service,
+        spaceId: spaceId,
+        projectId: _projectId == ProjectDescriptor.defaultId ? '' : _projectId,
+      ),
     );
     await _load();
+  }
+
+  Future<void> _openPages() async {
+    final String? spaceId = _spaceId;
+    if (spaceId == null || _projectId.isEmpty) return;
+    final AssistantService service = ref.read(assistantServiceProvider);
+    await showNotemarkDialog<void>(
+      context: context,
+      builder: (BuildContext context) => AssistantMemoryPagesDialog(
+        service: service,
+        spaceId: spaceId,
+        projectId: _projectId == ProjectDescriptor.defaultId ? '' : _projectId,
+      ),
+    );
+    await _load();
+  }
+
+  Future<void> _openProposals() async {
+    final String? spaceId = _spaceId;
+    if (spaceId == null || _projectId.isEmpty) return;
+    final AssistantService service = ref.read(assistantServiceProvider);
+    await showNotemarkDialog<void>(
+      context: context,
+      builder: (BuildContext context) => AssistantMemoryProposalsDialog(
+        service: service,
+        spaceId: spaceId,
+        projectId: _projectId == ProjectDescriptor.defaultId ? '' : _projectId,
+      ),
+    );
+    await _load();
+  }
+
+  Future<void> _consolidate() async {
+    final String? spaceId = _spaceId;
+    if (spaceId == null || _projectId.isEmpty) return;
+    final String pid = _projectId == ProjectDescriptor.defaultId ? '' : _projectId;
+    try {
+      final outcome = await ref
+          .read(assistantServiceProvider)
+          .consolidateProjectMemory(spaceId, pid);
+      if (mounted) {
+        NotemarkToast.show(
+          context,
+          '整理完成：核验 ${outcome.checkedRefs} 个引用，更新 ${outcome.updatedPages} 篇活文档，生成 ${outcome.createdProposals} 条提案',
+        );
+      }
+      await _load();
+    } catch (error) {
+      if (mounted) setState(() => _error = '记忆整理失败。$error');
+    }
+  }
+
+  Future<void> _rebuildIndexes() async {
+    final String? spaceId = _spaceId;
+    if (spaceId == null) return;
+    try {
+      await ref.read(assistantServiceProvider).rebuildMemoryIndexes(spaceId);
+      if (mounted) NotemarkToast.show(context, '记忆检索索引已重建');
+    } catch (error) {
+      if (mounted) setState(() => _error = '重建索引失败。$error');
+    }
+  }
+
+  Future<void> _exportMarkdown() async {
+    final String? spaceId = _spaceId;
+    if (spaceId == null || _projectId.isEmpty) return;
+    final ProjectDescriptor? project = _projects
+        .where((p) => p.id == _projectId)
+        .firstOrNull;
+    final String base = project?.rootPath.trim() ?? '';
+    if (base.isEmpty) {
+      if (mounted) NotemarkToast.show(context, '请先为项目绑定工作目录');
+      return;
+    }
+    final String pid = _projectId == ProjectDescriptor.defaultId ? '' : _projectId;
+    try {
+      final result = await ref
+          .read(assistantServiceProvider)
+          .exportProjectMemoryMarkdown(
+            spaceId,
+            projectId: pid,
+            projectName: project?.name ?? pid,
+            outputDirectory: '$base/.cubird/memory',
+          );
+      if (mounted) {
+        NotemarkToast.show(
+          context,
+          '已导出 ${result.memories} 条记忆与 ${result.pages} 篇活文档至 .cubird/memory',
+        );
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = '导出失败。$error');
+    }
   }
 
   Future<void> _assign(
@@ -1181,6 +1292,19 @@ class _AssistantMemoryGraphPageState
       switch (action) {
         case 'toggle-relations':
           setState(() => _showRelations = !_showRelations);
+        case 'toggle-superseded':
+          setState(() => _includeSuperseded = !_includeSuperseded);
+          unawaited(_load());
+        case 'pages':
+          unawaited(_openPages());
+        case 'proposals':
+          unawaited(_openProposals());
+        case 'consolidate':
+          unawaited(_consolidate());
+        case 'rebuild-indexes':
+          unawaited(_rebuildIndexes());
+        case 'export-md':
+          unawaited(_exportMarkdown());
         case 'manage':
           unawaited(_manage());
         case 'changes':
@@ -1225,6 +1349,39 @@ class _AssistantMemoryGraphPageState
           PopupMenuItem<String>(
             value: 'toggle-relations',
             child: Text(_showRelations ? '隐藏关系连线' : '显示关系连线'),
+          ),
+          PopupMenuItem<String>(
+            value: 'toggle-superseded',
+            child: Text(_includeSuperseded ? '仅看当前有效' : '显示已失效历史'),
+          ),
+          PopupMenuItem<String>(
+            value: 'pages',
+            enabled: _spaceId != null,
+            child: const Text('项目活文档'),
+          ),
+          PopupMenuItem<String>(
+            value: 'proposals',
+            enabled: _spaceId != null,
+            child: Text(
+              _pendingProposals > 0
+                  ? '审校收件箱（$_pendingProposals）'
+                  : '审校收件箱',
+            ),
+          ),
+          PopupMenuItem<String>(
+            value: 'consolidate',
+            enabled: _spaceId != null,
+            child: const Text('整理记忆'),
+          ),
+          PopupMenuItem<String>(
+            value: 'rebuild-indexes',
+            enabled: _spaceId != null,
+            child: const Text('重建检索索引'),
+          ),
+          PopupMenuItem<String>(
+            value: 'export-md',
+            enabled: canManage && _spaceId != null,
+            child: const Text('导出 Markdown'),
           ),
           PopupMenuItem<String>(
             value: 'manage',

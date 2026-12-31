@@ -32,7 +32,17 @@ void main() {
       'messages',
       'turn_previews',
       'learning_objects',
-      'learning_records',
+      'memories',
+      'memory_entities',
+      'memory_entity_links',
+      'memory_object_refs',
+      'memory_edges',
+      'memory_pages',
+      'memory_proposals',
+      'memory_vectors',
+      'memory_distill_state',
+      'memory_fts',
+      'memory_fts_trigram',
     ]) {
       expect(tables, contains(table), reason: '缺少表 $table');
     }

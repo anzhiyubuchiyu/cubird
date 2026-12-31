@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notemark_desktop/infrastructure/rich_clipboard_writer.dart';
@@ -86,6 +88,63 @@ void main() {
     );
     expect(fallbackWrites, hasLength(1));
     expect(fallbackWrites.single.text, '忙');
+  });
+
+  test('HTML 里的 data URI 图片随同一次写入提交 PNG 与 CF_DIB 位图', () async {
+    const String pngBase64 =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    await writer().write(
+      html: '<p><img src="data:image/png;base64,$pngBase64" alt="图"></p>',
+      text: 'C:/tmp/图.png',
+    );
+    expect(nativeCalls, hasLength(1), reason: '文字与位图必须在同一次写入里提交');
+    final Map<Object?, Object?> args =
+        nativeCalls.single.arguments as Map<Object?, Object?>;
+    expect(args['text'], 'C:/tmp/图.png');
+    expect(args['html'], contains('data:image/png;base64,'));
+    final Map<Object?, Object?> image =
+        args['image'] as Map<Object?, Object?>;
+    final Uint8List png = image['png'] as Uint8List;
+    final Uint8List dib = image['dib'] as Uint8List;
+    expect(png.take(4), <int>[0x89, 0x50, 0x4e, 0x47]);
+    expect(dib.length, 40 + 4, reason: '1×1 图：BITMAPINFOHEADER + 一行 BGRA');
+    final ByteData header = ByteData.sublistView(dib);
+    expect(header.getInt32(4, Endian.little), 1, reason: 'biWidth');
+    expect(header.getInt32(8, Endian.little), 1, reason: 'biHeight');
+    expect(header.getUint16(14, Endian.little), 32, reason: 'biBitCount');
+    final Uint8List dibv5 = image['dibv5'] as Uint8List;
+    expect(dibv5.length, 124 + 4, reason: '1×1 图：BITMAPV5HEADER + 一行 BGRA');
+    final ByteData v5Header = ByteData.sublistView(dibv5);
+    expect(v5Header.getInt32(4, Endian.little), 1, reason: 'bV5Width');
+    expect(v5Header.getInt32(8, Endian.little), -1, reason: '自顶向下');
+    expect(v5Header.getUint16(14, Endian.little), 32, reason: 'bV5BitCount');
+    expect(fallbackWrites, isEmpty);
+  });
+
+  test('独立图片复制只提交位图格式，不写入文件路径或 HTML', () async {
+    const String transparentPngBase64 =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIA'
+        'AAUAAen63NgAAAAASUVORK5CYII=';
+    await writer().write(
+      html: '<img src="data:image/png;base64,$transparentPngBase64" alt="透明图">',
+      text: 'C:/tmp/图.png',
+    );
+    expect(nativeCalls, hasLength(1));
+    final Map<Object?, Object?> args =
+        nativeCalls.single.arguments as Map<Object?, Object?>;
+    expect(args['text'], isEmpty, reason: '独立图片不能写入文件路径到纯文本槽');
+    expect(args['html'], isEmpty, reason: '独立图片不能用 data URI HTML 干扰位图粘贴');
+    final Map<Object?, Object?> image =
+        args['image'] as Map<Object?, Object?>;
+    final Uint8List png = image['png'] as Uint8List;
+    final Uint8List dib = image['dib'] as Uint8List;
+    final Uint8List dibv5 = image['dibv5'] as Uint8List;
+    expect(png.take(4), <int>[0x89, 0x50, 0x4e, 0x47]);
+    // CF_DIB 对透明像素合成为白底，避免忽略 alpha 的旧版目标显示黑底。
+    expect(dib.sublist(40, 44), <int>[255, 255, 255, 255]);
+    // CF_DIBV5 保留透明通道。
+    expect(dibv5[124 + 3], 0);
+    expect(fallbackWrites, isEmpty);
   });
 
   test('没有 HTML 时兜底只提交纯文本', () async {

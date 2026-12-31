@@ -2,6 +2,10 @@
 ; 编译入口：installer\build-installer.ps1
 ; 也可以手工编译：iscc /DAppVersion=1.0.0 apps\notemark_desktop\installer\notemark.iss
 ; ChineseSimplified.isl 取自 Inno Setup 上游 Files/Languages/ChineseSimplified.isl（6.5+）。
+;
+; 覆盖升级：应用退出后 Pi worker（Node）与 Codebase Memory 引擎进程可能仍在运行并占用
+; 安装目录，Inno 的“关闭应用程序”（Restart Manager）关不掉这些无窗口子进程。
+; 因此 [Code] 段在复制文件前按安装目录路径结束这些进程，见 stop-installed-processes.ps1。
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
@@ -50,6 +54,8 @@ Name: "pipath"; Description: "将 Pi CLI 加入当前用户 PATH（供 magpie �
 ; 整个 Release 目录必须一起安装：exe 依赖 dll、data\flutter_assets、Pi worker（内置 Pi CLI）、Pi CLI 启动器与 Codebase Memory 引擎。
 [Files]
 Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; 覆盖升级前结束安装目录下的残留进程；不随产品安装，只解包到临时目录供 [Code] 调用。
+Source: "stop-installed-processes.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
@@ -67,6 +73,7 @@ const
   PiCliPathTask = 'pipath';
   AppRegKey = 'Software\Notemark';
   PiCliPathValueName = 'PiCliPathEntry';
+  StopScriptName = 'stop-installed-processes.ps1';
   NM_HWND_BROADCAST = $FFFF;
   NM_WM_SETTINGCHANGE = $001A;
   NM_SMTO_ABORTIFHUNG = $0002;
@@ -90,6 +97,106 @@ var
   MsgResult: Cardinal;
 begin
   SendMessageTimeout(NM_HWND_BROADCAST, NM_WM_SETTINGCHANGE, 0, 'Environment', NM_SMTO_ABORTIFHUNG, 5000, MsgResult);
+end;
+
+// 结束安装目录下的残留进程。
+// 返回 -1 表示脚本没能运行（Exec 失败），否则返回仍存活的进程数。
+// CheckOnly 为 True 时只计数，不动任何进程。
+function RunStopProcessesScript(const ScriptFile, AppDir: string; CheckOnly: Boolean): Integer;
+var
+  Params: string;
+  ResultCode: Integer;
+begin
+  Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptFile + '" -AppDir "' + AppDir + '"';
+  if CheckOnly then
+    Params := Params + ' -Check';
+
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params, '',
+              SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    Result := -1;
+    Exit;
+  end;
+  Result := ResultCode;
+end;
+
+// PowerShell 不可用时的兜底：只按本产品独有的映像名结束进程树。
+// 不能按 codebase-memory-mcp 的映像名结束，那会误杀单独安装的引擎。
+procedure FallbackTaskKill;
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM notemark_desktop.exe', '',
+       SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM notemark_pi_worker.exe', '',
+       SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+function AppStillRunningMessage: string;
+begin
+  Result :=
+    'Cubird 仍在运行，安装目录中的文件被占用，无法覆盖升级。' + #13#10 + #13#10 +
+    '请在任务管理器结束以下进程后重试：' + #13#10 +
+    'notemark_desktop.exe、notemark_pi_worker.exe、codebase-memory-mcp.exe（位于安装目录内）。';
+end;
+
+// 覆盖升级前先结束应用及其子进程：Pi worker 与 Codebase Memory 引擎没有窗口，
+// Restart Manager 关不掉，安装会卡在替换 exe 上。这里按安装目录路径过滤，
+// 先请求关闭（让应用自行落盘），超时后再强制结束进程树。
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  AppDir: string;
+  ScriptFile: string;
+  Remaining: Integer;
+begin
+  Result := '';
+  AppDir := ExpandConstant('{app}');
+  if not DirExists(AppDir) then
+    Exit;
+
+  ScriptFile := ExpandConstant('{tmp}\' + StopScriptName);
+  if not FileExists(ScriptFile) then
+  begin
+    try
+      ExtractTemporaryFile(StopScriptName);
+    except
+      // 解包失败时退回按映像名结束，不阻断安装。
+      FallbackTaskKill;
+      Exit;
+    end;
+  end;
+
+  Remaining := RunStopProcessesScript(ScriptFile, AppDir, True);
+  if Remaining = 0 then
+    Exit;
+  if Remaining < 0 then
+  begin
+    FallbackTaskKill;
+    Exit;
+  end;
+
+  if not WizardSilent then
+  begin
+    if MsgBox(
+      '检测到 Cubird 正在运行，覆盖升级需要先关闭它和相关后台进程' + #13#10 +
+      '（Pi worker、Codebase Memory 引擎）。' + #13#10 + #13#10 +
+      '继续将关闭这些进程，未保存的编辑会丢失。是否继续？',
+      mbConfirmation, MB_YESNO
+    ) <> IDYES then
+    begin
+      Result := AppStillRunningMessage;
+      Exit;
+    end;
+  end;
+
+  Remaining := RunStopProcessesScript(ScriptFile, AppDir, False);
+  if Remaining > 0 then
+  begin
+    FallbackTaskKill;
+    Remaining := RunStopProcessesScript(ScriptFile, AppDir, False);
+  end;
+  if Remaining > 0 then
+    Result := AppStillRunningMessage;
 end;
 
 // 归一化 PATH 条目用于判重：去首尾空白与尾随分隔符。

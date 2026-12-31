@@ -14,6 +14,9 @@ String memoryGraphKind(String kind) => switch (kind) {
   'fact' => '事实',
   'preference' => '偏好',
   'decision' => '决定',
+  'lesson' => '踩坑经验',
+  'constraint' => '硬约束',
+  'handoff' => '任务交接',
   'module' => '模块',
   'entity' => '实体',
   'code-file' => '代码资产',
@@ -27,6 +30,9 @@ String memoryGraphIcon(String kind) => switch (kind) {
   'fact' => 'file-text',
   'preference' => 'heart',
   'decision' => 'git-branch',
+  'lesson' => 'lightbulb',
+  'constraint' => 'shield',
+  'handoff' => 'arrow-right-left',
   'module' => 'folder',
   'entity' => 'tag',
   'code-file' => 'code',
@@ -145,11 +151,15 @@ class AssistantMemoryGraphInspector extends StatelessWidget {
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       AppSelectableText(
-                        record?.text ?? node.title,
+                        record?.body ?? node.title,
                         style: theme.textTheme.titleSmall?.copyWith(
                           height: 1.55,
                         ),
                       ),
+                      if (record != null && record.summary.isNotEmpty && record.summary != record.body)
+                        _EvidenceField('一句话要点', record.summary),
+                      if (record != null && record.rawQuote.isNotEmpty)
+                        _EvidenceField('原话摘录', record.rawQuote),
                       if (entry != null) ...<Widget>[
                         _EvidenceField(
                           '对象标识',
@@ -167,6 +177,31 @@ class AssistantMemoryGraphInspector extends StatelessWidget {
                           copy: true,
                         ),
                       ] else ...<Widget>[
+                        if (record != null)
+                          _EvidenceField(
+                            '状态与来源',
+                            '${record.status.label} · ${record.origin.label}'
+                                '${record.pinned ? ' · 置顶' : ''}'
+                                ' · 置信度 ${(record.confidence * 100).round()}%',
+                          ),
+                        if (record != null && record.invalidAtMs != null)
+                          _EvidenceField(
+                            '失效日期',
+                            MaterialLocalizations.of(context).formatShortDate(
+                              DateTime.fromMillisecondsSinceEpoch(
+                                record.invalidAtMs!,
+                              ),
+                            ),
+                          ),
+                        if (record != null && record.hasStaleRef)
+                          _EvidenceField(
+                            '引用告警',
+                            record.objectRefEntries
+                                .where((r) => r.state != AssistantMemoryRefState.valid)
+                                .map((r) => '${r.refId} (${r.state.wireName})')
+                                .join('、'),
+                            mono: true,
+                          ),
                         if (node.module.isNotEmpty)
                           _EvidenceField('记忆模块', node.module),
                         if (projectLabel?.isNotEmpty == true)

@@ -268,7 +268,6 @@ class _StoppedGateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -336,7 +335,6 @@ class _FakeGateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -355,7 +353,7 @@ class _FakeGateway implements AssistantAgentGateway {
       ?input,
       ...?await prepareInject?.call(),
     ];
-    for (var turn = 0; turn < maxTurns; turn++) {
+    for (var turn = 0; turn < 32; turn++) {
       onModelStarted?.call();
       final List<AssistantToolCall> calls = <AssistantToolCall>[];
       await for (final ChatChunk chunk in stream(request)) {

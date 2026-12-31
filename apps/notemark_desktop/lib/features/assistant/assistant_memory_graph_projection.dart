@@ -28,7 +28,13 @@ class AssistantMemoryGraphProjection {
             '记忆归属',
             '手动归属',
             '提及',
+            '共现',
             '对象引用',
+            '取代',
+            '矛盾',
+            '佐证',
+            '源自',
+            '关联',
           }.contains(edge.relation) &&
           nodes.containsKey(edge.from) &&
           nodes.containsKey(edge.to)) {
@@ -172,7 +178,10 @@ class AssistantMemoryGraphProjection {
       node.conversationId,
       node.projectId,
       if (record != null) ...<String>[
-        record.text,
+        record.title,
+        record.summary,
+        record.body,
+        record.rawQuote,
         record.module,
         record.conversationId,
         record.projectId,

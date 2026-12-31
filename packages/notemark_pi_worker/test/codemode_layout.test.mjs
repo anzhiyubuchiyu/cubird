@@ -95,6 +95,7 @@ function runSandbox(workerPath, wasmPath) {
         code: 'return 1 + 1;',
         tools: [],
         globals: [],
+        pendingNamespaces: [],
         store: {},
         wasm: readFileSync(wasmPath),
         interrupt,

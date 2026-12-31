@@ -12,7 +12,6 @@ void main() {
     protocol: AiProtocol.chatCompletions,
     baseUrl: 'https://example.test/v1',
     model: 'test-model',
-    maxTurns: 64,
   );
 
   testWidgets('繁忙时的发送行为：行式布局 + 排队/插话下拉', (WidgetTester tester) async {
@@ -59,7 +58,6 @@ void main() {
 
     expect(saved, isNotNull);
     expect(saved!.sendWhileRunning, AssistantSendWhileRunning.steer);
-    expect(saved!.maxTurns, 64);
   });
 
   testWidgets('AI 偏好在小窗口下字段分组清晰且不溢出', (WidgetTester tester) async {
@@ -87,10 +85,10 @@ void main() {
     await tester.tap(find.text('打开偏好'));
     await tester.pumpAndSettle();
 
-    // 只保留轮次与发送行为两组字段；权限项已收敛到「应用权限」面板。
+    // 只保留发送行为设置；运行轮次上限已移除，权限项已收敛到「应用权限」面板。
     expect(find.text('执行模式'), findsNothing);
     expect(find.text('允许修改应用数据'), findsNothing);
-    expect(find.text('最大工具轮次'), findsOneWidget);
+    expect(find.text('最大工具轮次'), findsNothing);
     expect(find.text('繁忙时的发送行为'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, '保存'), findsOneWidget);
     expect(tester.takeException(), isNull);

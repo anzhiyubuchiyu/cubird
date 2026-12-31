@@ -113,6 +113,11 @@ class AssistantPiRuntimeOptions {
     this.toolSearchEnabled = false,
     this.cacheWarming = AssistantCacheWarming.off,
     this.extensionFiles = const <String>[],
+    this.modelsPath,
+    this.authPath,
+    this.compactionEnabled,
+    this.compactionReserveTokens,
+    this.compactionKeepRecentTokens,
   });
 
   final List<AssistantMcpServerConfig> mcpServers;
@@ -131,6 +136,15 @@ class AssistantPiRuntimeOptions {
   /// 这些文件由 Pi 在会话创建时加载并执行，因此只包含用户逐项授权的路径；
   /// 空清单表示不加载任何全局扩展。
   final List<String> extensionFiles;
+
+  /// Pi 全局 `models.json` 与 `auth.json` 绝对路径；为空时退回纯内存注册模式。
+  final String? modelsPath;
+  final String? authPath;
+
+  /// Pi 上下文自动压缩配置；为空时 worker 使用 Pi 默认值（开启、预留 16384、保留 20000）。
+  final bool? compactionEnabled;
+  final int? compactionReserveTokens;
+  final int? compactionKeepRecentTokens;
 
   /// 模型可使用的 MCP 服务。
   List<AssistantMcpServerConfig> get activeMcpServers =>
@@ -157,6 +171,20 @@ class AssistantPiRuntimeOptions {
       if (toolSearchEnabled) 'toolSearch': true,
       'cacheWarming': cacheWarming.wireName,
       if (extensionFiles.isNotEmpty) 'extensionFiles': extensionFiles,
+      if (modelsPath != null && modelsPath!.trim().isNotEmpty)
+        'modelsPath': modelsPath!.trim(),
+      if (authPath != null && authPath!.trim().isNotEmpty)
+        'authPath': authPath!.trim(),
+      if (compactionEnabled != null ||
+          compactionReserveTokens != null ||
+          compactionKeepRecentTokens != null)
+        'compaction': <String, dynamic>{
+          if (compactionEnabled != null) 'enabled': compactionEnabled,
+          if (compactionReserveTokens != null)
+            'reserveTokens': compactionReserveTokens,
+          if (compactionKeepRecentTokens != null)
+            'keepRecentTokens': compactionKeepRecentTokens,
+        },
     };
   }
 
@@ -168,6 +196,11 @@ class AssistantPiRuntimeOptions {
     bool? toolSearchEnabled,
     AssistantCacheWarming? cacheWarming,
     List<String>? extensionFiles,
+    String? modelsPath,
+    String? authPath,
+    bool? compactionEnabled,
+    int? compactionReserveTokens,
+    int? compactionKeepRecentTokens,
   }) => AssistantPiRuntimeOptions(
     mcpServers: mcpServers ?? this.mcpServers,
     codemodeEnabled: codemodeEnabled ?? this.codemodeEnabled,
@@ -176,6 +209,13 @@ class AssistantPiRuntimeOptions {
     toolSearchEnabled: toolSearchEnabled ?? this.toolSearchEnabled,
     cacheWarming: cacheWarming ?? this.cacheWarming,
     extensionFiles: extensionFiles ?? this.extensionFiles,
+    modelsPath: modelsPath ?? this.modelsPath,
+    authPath: authPath ?? this.authPath,
+    compactionEnabled: compactionEnabled ?? this.compactionEnabled,
+    compactionReserveTokens:
+        compactionReserveTokens ?? this.compactionReserveTokens,
+    compactionKeepRecentTokens:
+        compactionKeepRecentTokens ?? this.compactionKeepRecentTokens,
   );
 
   @override
@@ -186,6 +226,11 @@ class AssistantPiRuntimeOptions {
       other.codemodeInlineBudget == codemodeInlineBudget &&
       other.toolSearchEnabled == toolSearchEnabled &&
       other.cacheWarming == cacheWarming &&
+      other.modelsPath == modelsPath &&
+      other.authPath == authPath &&
+      other.compactionEnabled == compactionEnabled &&
+      other.compactionReserveTokens == compactionReserveTokens &&
+      other.compactionKeepRecentTokens == compactionKeepRecentTokens &&
       _listEquals(other.extensionFiles, extensionFiles) &&
       _listEquals(other.mcpServers, mcpServers);
 
@@ -196,6 +241,11 @@ class AssistantPiRuntimeOptions {
     codemodeInlineBudget,
     toolSearchEnabled,
     cacheWarming,
+    modelsPath,
+    authPath,
+    compactionEnabled,
+    compactionReserveTokens,
+    compactionKeepRecentTokens,
     Object.hashAll(mcpServers),
     Object.hashAll(extensionFiles),
   );

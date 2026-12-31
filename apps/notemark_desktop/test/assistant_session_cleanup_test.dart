@@ -51,7 +51,6 @@ class _CancellableHeldGateway implements AssistantAgentGateway {
     ChatRequest request, {
     required AssistantToolExecutor executor,
     required int maxRepeatedCalls,
-    required int maxTurns,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
     Future<String?> Function(String reply)? finishCheck,

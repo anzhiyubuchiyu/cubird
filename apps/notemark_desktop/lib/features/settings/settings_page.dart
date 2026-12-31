@@ -71,7 +71,7 @@ class SettingsPage extends ConsumerStatefulWidget {
   final bool embedded;
   final SettingsSection initialSection;
 
-  /// AI 分区首帧停留的标签页；为空时留在默认的「模型配置」。
+  /// AI 分区首帧停留的标签页；为空时留在默认的「模型」。
   final AiSettingsTab? initialAiTab;
   final VoidCallback? onClose;
 
@@ -430,7 +430,7 @@ class _AutoSavedIndicator extends StatelessWidget {
         ),
         const SizedBox(width: AppSpacing.xs + 1),
         Text(
-          '更改自动保存，无需手动提交',
+          '多数设置自动保存',
           style: theme.textTheme.labelSmall?.copyWith(
             color: scheme.onSurfaceVariant,
           ),
@@ -721,22 +721,21 @@ class _SettingsBody extends ConsumerWidget {
   final String customFontLabel;
   final Future<void> Function() onPickFont;
 
-  /// AI 分区首帧停留的标签页；为空时留在默认的「模型配置」。
+  /// AI 分区首帧停留的标签页；为空时留在默认的「模型」。
   final AiSettingsTab? initialAiTab;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (section == SettingsSection.ai) {
-      // AI 分区整体交给整页，标题区仍是「偏好设置 › AI」，下面直接是标签页。
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Padding(
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.xl,
-              AppSpacing.md,
+              AppSpacing.lg,
               AppSpacing.xl,
-              0,
+              AppSpacing.xs,
             ),
             child: _Breadcrumb(section: section),
           ),

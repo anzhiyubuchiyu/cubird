@@ -18,7 +18,6 @@ class AssistantSubAgentSpec {
     this.tools = const <AssistantTool>[],
     this.contextMessages = const <AssistantMessage>[],
     this.taskImages = const <AssistantImage>[],
-    this.maxTurns = 8,
     this.maxTokens = 2048,
     this.systemPrompt = defaultSystemPrompt,
     this.teamMember = false,
@@ -39,7 +38,6 @@ class AssistantSubAgentSpec {
   ///
   /// 跨代理传图只走附件 id，由宿主解析成图片后放在这里；上限与工具读图一致。
   final List<AssistantImage> taskImages;
-  final int maxTurns;
   final int maxTokens;
   final String systemPrompt;
   final bool teamMember;
@@ -212,7 +210,6 @@ class AssistantSubAgentRuntime {
     final AssistantAgentRuntime runtime = AssistantAgentRuntime(
       gateway: runGateway,
       executor: _WhitelistExecutor(parentExecutor, whitelist, acceptsCallback),
-      maxTurns: spec.maxTurns,
     );
     final StringBuffer text = StringBuffer();
     final StringBuffer canonicalText = StringBuffer();
@@ -394,7 +391,6 @@ class _SubAgentGateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -413,7 +409,6 @@ class _SubAgentGateway implements AssistantAgentGateway {
       yield* value.runAgent(
         request,
         executor: executor,
-        maxTurns: maxTurns,
         maxRepeatedCalls: maxRepeatedCalls,
         cancellation: cancellation,
         goalContinuation: goalContinuation,

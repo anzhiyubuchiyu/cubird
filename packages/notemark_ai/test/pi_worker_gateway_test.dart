@@ -41,7 +41,6 @@ void main() {
       final events = await target.runAgent(
         request(write ? 'file-written' : 'file-state'),
         executor: Executor(),
-        maxTurns: 2,
         maxRepeatedCalls: 2,
         session: ref,
         input: AssistantMessage(role: AssistantRole.user, content: File('fixture.txt').absolute.path),
@@ -64,7 +63,6 @@ void main() {
     await other.runAgent(
       request('fatal-frame'),
       executor: Executor(),
-      maxTurns: 1,
       maxRepeatedCalls: 1,
       session: session,
     ).drain<void>();
@@ -97,7 +95,7 @@ void main() {
     final executor = Executor();
     var started = 0, received = 0, prepared = 0;
     final messages = request();
-    final events = await gateway.runAgent(messages, executor: executor, maxTurns: 3, maxRepeatedCalls: 2,
+    final events = await gateway.runAgent(messages, executor: executor, maxRepeatedCalls: 2,
       session: session,
       input: messages.messages.last,
       prepareInject: () async { prepared++; return const <AssistantMessage>[AssistantMessage(role: AssistantRole.user, content: '注入')]; },
@@ -119,7 +117,7 @@ void main() {
   });
 
   test('自动重试进度按事件透传：序号、上限、退避与错误文案', () async {
-    final events = await gateway.runAgent(request('retry'), executor: Executor(), maxTurns: 2, maxRepeatedCalls: 2,
+    final events = await gateway.runAgent(request('retry'), executor: Executor(), maxRepeatedCalls: 2,
       session: session, input: const AssistantMessage(role: AssistantRole.user, content: '重试'),
     ).toList().timeout(const Duration(seconds: 8));
     final retryStarts = events.where((event) => event.retryAttempt > 0 && !event.retryFinished).toList();
@@ -134,12 +132,12 @@ void main() {
   });
 
   test('恢复同一会话时不重放历史种子', () async {
-    final first = await gateway.runAgent(request('fixture', '第一轮'), executor: Executor(), maxTurns: 2, maxRepeatedCalls: 2,
+    final first = await gateway.runAgent(request('fixture', '第一轮'), executor: Executor(), maxRepeatedCalls: 2,
       session: session, input: const AssistantMessage(role: AssistantRole.user, content: '第一轮'),
     ).toList().timeout(const Duration(seconds: 8));
     expect(first.last.done, isTrue);
     var seedSize = -1;
-    final second = await gateway.runAgent(request('fixture', '第二轮'), executor: Executor(), maxTurns: 2, maxRepeatedCalls: 2,
+    final second = await gateway.runAgent(request('fixture', '第二轮'), executor: Executor(), maxRepeatedCalls: 2,
       session: session, input: const AssistantMessage(role: AssistantRole.user, content: '第二轮'),
       prepareInject: () async { seedSize = 0; return const <AssistantMessage>[]; },
     ).toList().timeout(const Duration(seconds: 8));
@@ -149,12 +147,12 @@ void main() {
 
   test('子代理会话与主会话隔离', () async {
     final saved = <AssistantMessage>[];
-    await gateway.runAgent(request('fixture', '主会话'), executor: Executor(), maxTurns: 2, maxRepeatedCalls: 2,
+    await gateway.runAgent(request('fixture', '主会话'), executor: Executor(), maxRepeatedCalls: 2,
       session: session,
       input: const AssistantMessage(role: AssistantRole.user, content: '主会话'),
       onMessage: (message) async => saved.add(message),
     ).toList().timeout(const Duration(seconds: 8));
-    final subEvents = await gateway.runAgent(request('fixture', '子任务'), executor: Executor(), maxTurns: 2, maxRepeatedCalls: 2,
+    final subEvents = await gateway.runAgent(request('fixture', '子任务'), executor: Executor(), maxRepeatedCalls: 2,
       session: const AssistantPiSessionRef(conversationId: 'c1--sub--s1', agentDir: 'agent'),
       input: const AssistantMessage(role: AssistantRole.user, content: '子任务'),
     ).toList().timeout(const Duration(seconds: 8));
@@ -164,7 +162,7 @@ void main() {
   });
 
   test('compact 走 Pi 并回报压缩前后用量', () async {
-    await gateway.runAgent(request('fixture', '可压缩'), executor: Executor(), maxTurns: 2, maxRepeatedCalls: 2,
+    await gateway.runAgent(request('fixture', '可压缩'), executor: Executor(), maxRepeatedCalls: 2,
       session: session, input: const AssistantMessage(role: AssistantRole.user, content: '可压缩'),
     ).toList().timeout(const Duration(seconds: 8));
     final result = await gateway.compact(session).timeout(const Duration(seconds: 8));
@@ -178,7 +176,6 @@ void main() {
     final events = await gateway.runAgent(
       request('command', '启动开发服务器'),
       executor: Executor(),
-      maxTurns: 2,
       maxRepeatedCalls: 2,
       session: session,
       input: const AssistantMessage(role: AssistantRole.user, content: '启动开发服务器'),
@@ -204,11 +201,11 @@ void main() {
   });
 
   test('reset 丢弃会话上下文后重建时重新使用历史种子', () async {
-    await gateway.runAgent(request('fixture', '旧上下文'), executor: Executor(), maxTurns: 2, maxRepeatedCalls: 2,
+    await gateway.runAgent(request('fixture', '旧上下文'), executor: Executor(), maxRepeatedCalls: 2,
       session: session, input: const AssistantMessage(role: AssistantRole.user, content: '旧上下文'),
     ).toList().timeout(const Duration(seconds: 8));
     await gateway.resetSession(session).timeout(const Duration(seconds: 8));
-    final events = await gateway.runAgent(request('fixture', '新上下文'), executor: Executor(), maxTurns: 2, maxRepeatedCalls: 2,
+    final events = await gateway.runAgent(request('fixture', '新上下文'), executor: Executor(), maxRepeatedCalls: 2,
       session: session, input: const AssistantMessage(role: AssistantRole.user, content: '新上下文'),
     ).toList().timeout(const Duration(seconds: 8));
     expect(events.last.done, isTrue);
@@ -218,7 +215,7 @@ void main() {
     final cancel = AssistantRunCancellation();
     final entered = Completer<void>();
     final blocked = Completer<List<AssistantMessage>>();
-    final future = gateway.runAgent(request(), executor: Executor(), maxTurns: 3, maxRepeatedCalls: 2,
+    final future = gateway.runAgent(request(), executor: Executor(), maxRepeatedCalls: 2,
       session: session, cancellation: cancel,
       input: const AssistantMessage(role: AssistantRole.user, content: '取消前'),
       prepareInject: () { entered.complete(); return blocked.future; },
@@ -228,7 +225,7 @@ void main() {
     final events = await future.timeout(const Duration(seconds: 5));
     expect(events.last.cancelled, isTrue);
     blocked.complete(const <AssistantMessage>[]);
-    final resumed = await gateway.runAgent(request('fixture', '取消后'), executor: Executor(), maxTurns: 2, maxRepeatedCalls: 2,
+    final resumed = await gateway.runAgent(request('fixture', '取消后'), executor: Executor(), maxRepeatedCalls: 2,
       session: session, input: const AssistantMessage(role: AssistantRole.user, content: '取消后'),
     ).toList().timeout(const Duration(seconds: 8));
     expect(resumed.last.done, isTrue);
@@ -236,7 +233,7 @@ void main() {
 
   test('缺少会话标识时拒绝运行', () async {
     await expectLater(
-      gateway.runAgent(request(), executor: Executor(), maxTurns: 1, maxRepeatedCalls: 1).toList(),
+      gateway.runAgent(request(), executor: Executor(), maxRepeatedCalls: 1).toList(),
       throwsA(isA<AssistantChatException>()),
     );
   });
@@ -284,7 +281,7 @@ void main() {
           const AssistantTool(name: 'lookup', description: 'd', parameters: <String, dynamic>{}),
         ],
       ),
-      executor: Executor(), maxTurns: 2, maxRepeatedCalls: 2,
+      executor: Executor(), maxRepeatedCalls: 2,
       session: const AssistantPiSessionRef(conversationId: 'img', agentDir: 'agent'),
       input: input,
       onMessage: (message) async => saved.add(message),
@@ -300,7 +297,6 @@ void main() {
     final events = await gateway.runAgent(
       request(),
       executor: Executor(),
-      maxTurns: 2,
       maxRepeatedCalls: 2,
       session: session,
       input: const AssistantMessage(role: AssistantRole.user, content: '凭据'),
@@ -329,7 +325,6 @@ void main() {
         .runAgent(
           request(),
           executor: Executor(),
-          maxTurns: 2,
           maxRepeatedCalls: 2,
           session: const AssistantPiSessionRef(
             conversationId: 'cred',
@@ -352,7 +347,6 @@ void main() {
         .runAgent(
           request(),
           executor: Executor(),
-          maxTurns: 2,
           maxRepeatedCalls: 2,
           session: const AssistantPiSessionRef(
             conversationId: 'cred',
@@ -390,10 +384,10 @@ void main() {
   });
 
   test('崩溃与非法 IPC 不会挂住事件流', () async {
-    final crash = await gateway.runAgent(request('crash'), executor: Executor(), maxTurns: 1, maxRepeatedCalls: 1, session: session).toList().timeout(const Duration(seconds: 8));
+    final crash = await gateway.runAgent(request('crash'), executor: Executor(), maxRepeatedCalls: 1, session: session).toList().timeout(const Duration(seconds: 8));
     expect(crash.any((event) => event.error != null), isTrue);
     expect(crash.last.done, isTrue);
-    final broken = await gateway.runAgent(request('malformed'), executor: Executor(), maxTurns: 1, maxRepeatedCalls: 1, session: session).toList().timeout(const Duration(seconds: 8));
+    final broken = await gateway.runAgent(request('malformed'), executor: Executor(), maxRepeatedCalls: 1, session: session).toList().timeout(const Duration(seconds: 8));
     expect(broken.any((event) => event.error != null), isTrue);
     expect(broken.last.done, isTrue);
   });
@@ -411,7 +405,6 @@ void main() {
             .runAgent(
               request(model, content),
               executor: Executor(),
-              maxTurns: 2,
               maxRepeatedCalls: 2,
               session: session,
               input: AssistantMessage(role: AssistantRole.user, content: content),
@@ -457,7 +450,6 @@ void main() {
         .runAgent(
           request('fatal-frame'),
           executor: Executor(),
-          maxTurns: 1,
           maxRepeatedCalls: 1,
           session: session,
         )
@@ -485,7 +477,6 @@ void main() {
         .runAgent(
           request('malformed'),
           executor: Executor(),
-          maxTurns: 1,
           maxRepeatedCalls: 1,
           session: session,
         )
@@ -505,7 +496,6 @@ void main() {
         .runAgent(
           request('fixture', text),
           executor: Executor(),
-          maxTurns: 2,
           maxRepeatedCalls: 2,
           session: session,
           input: const AssistantMessage(role: AssistantRole.user, content: text),
@@ -528,7 +518,6 @@ void main() {
         .runAgent(
           request('stderr-burst'),
           executor: Executor(),
-          maxTurns: 1,
           maxRepeatedCalls: 1,
           session: session,
         )

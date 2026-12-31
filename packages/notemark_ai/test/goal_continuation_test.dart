@@ -22,7 +22,6 @@ void main() {
         .runAgent(
           fixtureRequest(),
           executor: FixtureExecutor(),
-          maxTurns: 4,
           maxRepeatedCalls: 2,
           session: fixtureSession('goal'),
           input: fixtureUserInput('开始'),
@@ -45,7 +44,6 @@ void main() {
         .runAgent(
           fixtureRequest(),
           executor: FixtureExecutor(),
-          maxTurns: 4,
           maxRepeatedCalls: 2,
           session: fixtureSession('goal-done'),
           input: fixtureUserInput('开始'),
@@ -65,7 +63,6 @@ void main() {
         .runAgent(
           fixtureRequest(),
           executor: FixtureExecutor(),
-          maxTurns: 1,
           maxRepeatedCalls: 2,
           session: fixtureSession('goal-limit'),
           input: fixtureUserInput('开始'),

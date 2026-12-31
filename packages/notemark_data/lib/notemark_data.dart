@@ -27,5 +27,8 @@ export 'src/assistant/sqlite_assistant_repository.dart';
 export 'src/assistant/sqlite_assistant_goal_store.dart';
 export 'src/assistant/sqlite_assistant_memory_store.dart';
 export 'src/assistant/sqlite_assistant_memory_module_store.dart';
+export 'src/assistant/sqlite_assistant_memory_page_store.dart';
+export 'src/assistant/sqlite_assistant_memory_proposal_store.dart';
+export 'src/assistant/sqlite_assistant_memory_distill_store.dart';
 export 'src/assistant/sqlite_project_store.dart';
 export 'src/assistant/sqlite_team_store.dart';

@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:notemark_ai/notemark_ai.dart';
 import 'package:notemark_design_system/notemark_design_system.dart';
 
-/// AI 偏好：最大工具轮次与「对话进行中，发送按钮」行为。
+/// AI 偏好：「对话进行中，发送按钮」行为。
 ///
 /// 执行模式与写入授权由输入区「应用权限」面板统一编辑，这里不再提供。
 class AssistantPreferencesDialog extends StatefulWidget {
@@ -15,34 +15,17 @@ class AssistantPreferencesDialog extends StatefulWidget {
 
 class _AssistantPreferencesDialogState
     extends State<AssistantPreferencesDialog> {
-  late final TextEditingController _turns;
   late AssistantSendWhileRunning _sendWhileRunning;
-  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _turns = TextEditingController(text: '${widget.config.maxTurns}');
     _sendWhileRunning = widget.config.sendWhileRunning;
   }
 
-  @override
-  void dispose() {
-    _turns.dispose();
-    super.dispose();
-  }
-
   void _save() {
-    final int? turns = int.tryParse(_turns.text.trim());
-    if (turns == null || turns < 1 || turns > 1024) {
-      setState(() => _error = '最大工具轮次须为 1–1024 的整数。');
-      return;
-    }
     Navigator.of(context).pop(
-      widget.config.copyWith(
-        maxTurns: turns,
-        sendWhileRunning: _sendWhileRunning,
-      ),
+      widget.config.copyWith(sendWhileRunning: _sendWhileRunning),
     );
   }
 
@@ -152,33 +135,9 @@ class _AssistantPreferencesDialogState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            TextField(
-              controller: _turns,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: '最大工具轮次',
-                helperText: '默认 128，范围 1–1024',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            const Divider(height: 1),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
               child: _buildSendBehaviorRow(theme),
-            ),
-            const Divider(height: 1),
-            // 保存失败的提示按行展开收起，不会让按钮突然换位。
-            NotemarkAnimatedExpand(
-              expanded: _error != null,
-              duration: AppDuration.fast,
-              child: Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.md),
-                child: Text(
-                  _error ?? '',
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
-              ),
             ),
           ],
         ),

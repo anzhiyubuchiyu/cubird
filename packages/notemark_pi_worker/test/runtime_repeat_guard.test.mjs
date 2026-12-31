@@ -56,7 +56,6 @@ test('无参数工具连续调用不受重复保护限制', async () => {
         tools: [toolOf('claim_batch')],
       },
       input: { text: '开始维护', images: [] },
-      maxTurns: 20,
     }, recorder);
     assert.equal(error, undefined, `运行不应失败：${error?.message}`);
     const toolCalls = recorder.calls.filter(call => call.method === 'tool');
@@ -125,7 +124,6 @@ test('等待类工具连续调用不受重复保护限制', async () => {
         tools: [toolOf('wait_agent')],
       },
       input: { text: '等待成员', images: [] },
-      maxTurns: 20,
     }, recorder);
     assert.equal(error, undefined, `运行不应失败：${error?.message}`);
     const toolCalls = recorder.calls.filter(call => call.method === 'tool');
@@ -174,7 +172,6 @@ test('同参数工具调用越界先拦一次，继续越界才以提前收尾�
         tools: [toolOf('submit_batch')],
       },
       input: { text: '反复提交', images: [] },
-      maxTurns: 20,
     }, recorder);
     assert.equal(error, undefined, `提前收尾不应抛错：${error?.message}`);
     const toolCalls = recorder.calls.filter(call => call.method === 'tool');

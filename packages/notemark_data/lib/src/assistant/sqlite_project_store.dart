@@ -79,8 +79,7 @@ class SqliteProjectStore {
   /// 近期出现过记忆的项目标识，用于为尚未登记的项目补出显示名。
   Future<List<String>> memoryProjectIds() async => <String>[
     for (final Row row in _database.select(
-      r"SELECT DISTINCT json_extract(payload,'$.projectId') AS pid "
-      'FROM learning_records WHERE deleted=0',
+      "SELECT DISTINCT project_id AS pid FROM memories WHERE project_id != ''",
     ))
       if ((row['pid'] as String?)?.trim().isNotEmpty ?? false)
         (row['pid'] as String).trim(),

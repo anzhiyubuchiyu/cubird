@@ -306,7 +306,8 @@ void main() {
           kind: AssistantMemoryKind.decision,
           projectId: 'project',
           module: '',
-          text: '主会话写入的记忆',
+          title: '主会话写入的记忆',
+          body: '主会话写入的记忆',
           createdMs: 1,
         ),
         AssistantMemoryRecord(
@@ -315,7 +316,8 @@ void main() {
           kind: AssistantMemoryKind.fact,
           projectId: 'project',
           module: '',
-          text: '子代理写入的记忆',
+          title: '子代理写入的记忆',
+          body: '子代理写入的记忆',
           createdMs: 2,
         ),
       ],
@@ -364,7 +366,8 @@ void main() {
           kind: AssistantMemoryKind.fact,
           projectId: 'project',
           module: '',
-          text: '已删除会话里的记忆',
+          title: '已删除会话里的记忆',
+          body: '已删除会话里的记忆',
           createdMs: 1,
         ),
       ],
@@ -400,7 +403,8 @@ void main() {
           kind: AssistantMemoryKind.fact,
           projectId: 'project',
           module: '',
-          text: '没有会话绑定的历史记忆',
+          title: '没有会话绑定的历史记忆',
+          body: '没有会话绑定的历史记忆',
           createdMs: 1,
         ),
       ],
@@ -551,7 +555,14 @@ void main() {
     );
     expect(mindMap.selectedId, 'memory:session');
     expect(find.text('二级'), findsOneWidget, reason: '记忆节点是二级');
-    expect(find.textContaining('%'), findsOneWidget, reason: '思维导图右下角显示缩放百分比');
+    expect(
+      find.descendant(
+        of: find.byType(AssistantMemoryGraphMindMap),
+        matching: find.textContaining('%'),
+      ),
+      findsOneWidget,
+      reason: '思维导图右下角显示缩放百分比',
+    );
     expect(find.byTooltip('适应窗口'), findsOneWidget);
     expect(find.text('拖拽移动 · 滚轮缩放 · 点选节点'), findsOneWidget);
 
@@ -969,7 +980,7 @@ void main() {
       contains('memory:session'),
     );
 
-    // 切到另一个项目：只留它的根与合成「未分类」。
+    // 切到另一个项目：只留它的根，不合成空的未分类模块。
     tester
         .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
         .onChanged!('third');
@@ -984,7 +995,7 @@ void main() {
     );
     expect(
       blank.graph!.nodes.map((AssistantMemoryGraphNode node) => node.id),
-      contains('module:third/未分类'),
+      isNot(contains('module:third/未分类')),
     );
     expect(find.text('当前范围没有记忆对象。'), findsNothing);
 
@@ -1122,7 +1133,7 @@ void main() {
     expect(service.createdWorkspace, isNotEmpty, reason: '会话沿用项目目录');
     expect(
       service.createdDraft,
-      contains('initialize_memory_modules'),
+      contains('memory_modules(action: "initialize"'),
       reason: '提示词要求模型用工具提交模块树',
     );
     expect(service.createdDraft, contains('模块树规则'));
@@ -1220,17 +1231,14 @@ void main() {
             (edge.from, edge.to, edge.relation),
         ];
 
-    // 选 A（没有模块的项目）：画布只剩合成的「未分类」，根标题是项目名。
+    // 选 A（没有模块也没有记忆的项目）：不合成空的「未分类」，根标题是项目名。
     tester
         .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
         .onChanged!(_pelicanProjectId);
     await _waitAttached(tester);
     final AssistantMemoryGraphSnapshot pelican = canvas();
     final List<AssistantMemoryGraphNode> pelicanModules = modulesOf(pelican);
-    expect(pelicanModules, hasLength(1));
-    expect(pelicanModules.single.id, 'module:$_pelicanProjectId/未分类');
-    expect(pelicanModules.single.title, '未分类');
-    expect(pelicanModules.single.projectId, _pelicanProjectId);
+    expect(pelicanModules, isEmpty);
     expect(
       <AssistantMemoryGraphNode>[
         for (final AssistantMemoryGraphNode node in pelican.nodes)
@@ -1247,46 +1255,20 @@ void main() {
       reason: '另一项目的模块不进入本项目画布',
     );
     expect(
-      pelicanModules.every(
-        (AssistantMemoryGraphNode node) => node.projectId == _pelicanProjectId,
-      ),
-      isTrue,
-      reason: '画布里的模块节点只属于当前项目',
-    );
-    expect(
       tester
           .widget<AssistantMemoryGraph3D>(find.byType(AssistantMemoryGraph3D))
           .modules,
       isEmpty,
       reason: '页面只经 graph 参数传图谱，模块不再另走一份会过期的列表',
     );
-    expect(
-      edgesOf(pelican),
-      contains((
-        'project:$_pelicanProjectId',
-        'module:$_pelicanProjectId/未分类',
-        '项目归属',
-      )),
-      reason: '「未分类」挂在项目根下，是二级节点',
-    );
-    expect(
-      <(String, String, String)>[
-        for (final (String, String, String) edge in edgesOf(pelican))
-          if (edge.$2 == 'module:$_pelicanProjectId/未分类') edge,
-      ],
-      <(String, String, String)>[
-        ('project:$_pelicanProjectId', 'module:$_pelicanProjectId/未分类', '项目归属'),
-      ],
-      reason: '「未分类」只有项目根这一个父节点，不是独立根',
-    );
 
-    // 选 B（37 个模块、没有记忆的项目）：37 个模块 + 未分类＝38 个模块节点。
+    // 选 B（37 个模块、没有记忆的项目）：只留 37 个模块，无空未分类占位。
     tester
         .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
         .onChanged!(_senbonixProjectId);
     await _waitAttached(tester);
     final AssistantMemoryGraphSnapshot senbonix = canvas();
-    expect(modulesOf(senbonix), hasLength(38));
+    expect(modulesOf(senbonix), hasLength(37));
     expect(
       <AssistantMemoryGraphNode>[
         for (final AssistantMemoryGraphNode node in senbonix.nodes)
@@ -1300,7 +1282,7 @@ void main() {
     );
     expect(
       modulesOf(senbonix).map((AssistantMemoryGraphNode node) => node.id),
-      contains('module:$_senbonixProjectId/未分类'),
+      isNot(contains('module:$_senbonixProjectId/未分类')),
     );
     expect(
       senbonix.nodes.any(
@@ -1513,17 +1495,17 @@ void main() {
     expect(find.text('关系总览'), findsNothing);
     expect(canvas().selectedId, 'project:project');
 
-    // 「未分类」是项目根下的一级模块。
+    // 冷启动无模块树时，按 code: 顶级目录自动聚簇的「lib」是项目根下的一级模块。
     final Finder module = find.descendant(
       of: directory,
-      matching: find.text('未分类'),
+      matching: find.text('lib'),
     );
     expect(module, findsOneWidget);
     await tester.tap(module);
     await tester.pumpAndSettle();
     expect(find.text('一级'), findsOneWidget);
     expect(find.text('零级'), findsNothing);
-    expect(canvas().selectedId, 'module:project/未分类');
+    expect(canvas().selectedId, 'module:project/lib');
     expect(
       find.byWidgetPredicate(
         (Widget widget) =>
@@ -1584,7 +1566,7 @@ void main() {
     expect(find.text('关系总览'), findsOneWidget);
 
     await tester.tap(
-      find.descendant(of: directory, matching: find.text('未分类')),
+      find.descendant(of: directory, matching: find.text('lib')),
     );
     await tester.pumpAndSettle();
     expectNoLegacyCopy();
@@ -1930,6 +1912,12 @@ class _GraphService extends Fake implements AssistantService {
   int snapshotCalls = 0;
 
   @override
+  Future<int> countPendingMemoryProposals(
+    String spaceId, {
+    String? projectId,
+  }) async => 0;
+
+  @override
   Future<List<AssistantMemoryModule>> loadProjectModules(
     String spaceId,
     String projectId,
@@ -2010,6 +1998,7 @@ class _GraphService extends Fake implements AssistantService {
     String spaceId, {
     String? conversationId,
     String? projectId,
+    bool includeSuperseded = false,
   }) async {
     snapshotCalls += 1;
     final AssistantMemoryGraphSnapshot? fixed = snapshot;
@@ -2024,7 +2013,8 @@ class _GraphService extends Fake implements AssistantService {
           conversationId: 'workbench-conversation',
           module: '工作台/会话恢复',
           createdMs: 1767700000000,
-          text: '会话提交完成后再更新当前标签页；窗口重新打开时读取已落盘的状态。恢复失败时保留原有视图及崩溃恢复用的工作台检查点。',
+          title: '会话提交完成后再更新当前标签页',
+          body: '会话提交完成后再更新当前标签页；窗口重新打开时读取已落盘的状态。恢复失败时保留原有视图及崩溃恢复用的工作台检查点。',
           objectRefs: <String>[_objectId],
         ),
         AssistantMemoryRecord(
@@ -2034,7 +2024,8 @@ class _GraphService extends Fake implements AssistantService {
           conversationId: 'other-conversation',
           module: '其他模块',
           createdMs: 1,
-          text: '另一个项目可以包含同名路径。',
+          title: '另一个项目可以包含同名路径。',
+          body: '另一个项目可以包含同名路径。',
           objectRefs: <String>[_objectId],
         ),
         AssistantMemoryRecord(
@@ -2044,7 +2035,8 @@ class _GraphService extends Fake implements AssistantService {
           conversationId: 'workspace-conversation',
           module: '',
           createdMs: 2,
-          text: '工作目录项目的记忆。',
+          title: '工作目录项目的记忆。',
+          body: '工作目录项目的记忆。',
         ),
         AssistantMemoryRecord(
           id: 'unattributed',
@@ -2053,7 +2045,8 @@ class _GraphService extends Fake implements AssistantService {
           conversationId: '',
           module: '',
           createdMs: 3,
-          text: '没有项目归属的记忆。',
+          title: '没有项目归属的记忆。',
+          body: '没有项目归属的记忆。',
         ),
       ],
     );

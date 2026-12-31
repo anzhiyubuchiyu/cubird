@@ -44,7 +44,6 @@ class _ScriptedGateway implements AssistantAgentGateway {
   Stream<AssistantRunEvent> runAgent(
     ChatRequest request, {
     required AssistantToolExecutor executor,
-    required int maxTurns,
     required int maxRepeatedCalls,
     AssistantRunCancellation? cancellation,
     AssistantGoalContinuation? goalContinuation,
@@ -63,7 +62,7 @@ class _ScriptedGateway implements AssistantAgentGateway {
       ?input,
       ...?await prepareInject?.call(),
     ];
-    for (int turn = 0; turn < maxTurns; turn += 1) {
+    for (int turn = 0; turn < 32; turn += 1) {
       if (cancellation?.isCancelled == true) {
         yield const AssistantRunEvent(done: true, cancelled: true);
         return;
@@ -182,22 +181,6 @@ class _FakeMcpTransport implements AssistantMcpTransport {
   @override
   Future<void> close() async {}
 }
-
-Stream<ChatChunk> _toolChunk(
-  String id,
-  String name,
-  Map<String, dynamic> arguments,
-) => Stream<ChatChunk>.fromIterable(<ChatChunk>[
-  ChatChunk(
-    toolCalls: <AssistantToolCall>[
-      AssistantToolCall(
-        id: id,
-        name: name,
-        argumentsJson: jsonEncode(arguments),
-      ),
-    ],
-  ),
-]);
 
 Stream<ChatChunk> _textChunk(String text) => Stream<ChatChunk>.fromIterable(
   <ChatChunk>[ChatChunk(text: text), const ChatChunk(done: true)],
@@ -349,93 +332,9 @@ void main() {
     );
     expect(
       request.systemPrompt,
-      contains('停用的服务：未启用'),
+      contains('停用的服务: disabled'),
       reason: '模型要能知道这个服务存在但被停用，而不是凭空消失',
     );
-  });
-
-  test('主链路按配置限制回合数', () async {
-    final ({
-      Directory root,
-      NotemarkV2PathsImpl paths,
-      _MemorySecureStorage storage,
-    })
-    space = createSpace();
-    final _ScriptedGateway gateway = _ScriptedGateway(
-      (int turn, ChatRequest request) => _toolChunk(
-        't$turn',
-        'read_library_items',
-        <String, dynamic>{'limit': turn},
-      ),
-    );
-    final AssistantService service = AssistantService(
-      paths: space.paths,
-      secureStorage: space.storage,
-    );
-    service.gatewayFactory = (AiProviderConfig config) => gateway;
-
-    Object? failure;
-    try {
-      await service
-          .streamReply(
-            spaceId: 's1',
-            conversationId: 'c1',
-            config: const AiProviderConfig(
-              providerId: 'custom',
-              protocol: AiProtocol.chatCompletions,
-              baseUrl: 'https://example.test/v1',
-              model: 'test-model',
-              maxTurns: 2,
-            ),
-            history: const <AssistantMessage>[
-              AssistantMessage(role: AssistantRole.user, content: '一直调用工具'),
-            ],
-          )
-          .toList();
-    } catch (error) {
-      failure = error;
-    }
-    expect(failure, isA<AssistantChatException>());
-    expect('$failure', contains('轮次上限'));
-    expect(gateway.turns, 2);
-  });
-
-  test('子代理按配置限制回合数', () async {
-    final ({
-      Directory root,
-      NotemarkV2PathsImpl paths,
-      _MemorySecureStorage storage,
-    })
-    space = createSpace();
-    final _ScriptedGateway gateway = _ScriptedGateway(
-      (int turn, ChatRequest request) => _toolChunk(
-        't$turn',
-        'read_library_items',
-        <String, dynamic>{'limit': turn},
-      ),
-    );
-    final AssistantService service = AssistantService(
-      paths: space.paths,
-      secureStorage: space.storage,
-    );
-    service.gatewayFactory = (AiProviderConfig config) => gateway;
-
-    final AssistantSubAgentResult result = await service.runSubAgent(
-      spaceId: 's1',
-      conversationId: 'c1',
-      config: const AiProviderConfig(
-        providerId: 'custom',
-        protocol: AiProtocol.chatCompletions,
-        baseUrl: 'https://example.test/v1',
-        model: 'test-model',
-        maxTurns: 2,
-      ),
-      task: '一直调用工具',
-      allowedTools: <String>{'read_library_items'},
-    );
-
-    expect(result.error, contains('轮次上限'));
-    expect(result.toolCalls, 2);
   });
 
   test('自定义工作目录传入 Pi 会话，未配置时回退空间附件', () async {

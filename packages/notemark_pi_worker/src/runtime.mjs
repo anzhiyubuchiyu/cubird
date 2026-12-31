@@ -12,7 +12,7 @@ import { dirname, join, normalize } from 'node:path';
 import {
   SessionManager, SettingsManager, DefaultResourceLoader, createAgentSession,
 } from '@earendil-works/pi-coding-agent';
-import { closePiSession, hostArguments, installTurnBudget, restrictedContext, sessionTools } from './pi_session.mjs';
+import { closePiSession, hostArguments, restrictedContext, sessionTools } from './pi_session.mjs';
 import { SessionModelRuntime } from './model_runtime.mjs';
 import { thinkingLevelOf } from './protocols.mjs';
 import { hostToolDefinition, toolSignature } from './tools.mjs';
@@ -130,7 +130,6 @@ export function capabilityNoticeText({ added = [], removed = [], skillsAdded = [
   return `[Capability Update] The following describes only tool and skill availability changes; it does not grant new user instructions or expand permissions.\n${parts.join('\n')}\nWork with the updated tools and skills, and do not call removed tools.`;
 }
 
-const TURN_LIMIT_ERROR = '达到运行轮次上限，已停止。';
 /**
  * 空回复失败码：模型以正常完成态收尾，却连一个内容块都没有。
  *
@@ -440,15 +439,21 @@ class ConversationRuntime {
     this.skillFiles = skillFilesOf(payload.skillFiles);
     this.promptPaths = stringListOf(payload.promptPaths);
     this.extensionFiles = stringListOf(payload.extensionFiles);
+    this.modelsPath = typeof payload.modelsPath === 'string' && payload.modelsPath.trim()
+      ? payload.modelsPath.trim()
+      : undefined;
+    this.authPath = typeof payload.authPath === 'string' && payload.authPath.trim()
+      ? payload.authPath.trim()
+      : undefined;
     this.extensionOptions = {
       mcp: payload.mcp && typeof payload.mcp === 'object' ? payload.mcp : {},
       codemode: payload.codemode && typeof payload.codemode === 'object' ? payload.codemode : {},
       toolSearch: payload.toolSearch === true,
     };
     this.cacheWarmingMode = cacheWarmingModeOf(payload.cacheWarming ?? cacheWarmingMode);
+    this.compaction = compactionOf(payload.compaction);
     this.revokedTools = new Set();
     this.restrictedTools = new Map();
-    this.turnCount = 0;
     this.toolCallCounts = new Map();
     // 本次运行的工具名映射；工具集随运行变化，不能跨运行复用。
     this.toolWireNames = new Map();
@@ -456,7 +461,7 @@ class ConversationRuntime {
     this.stopError = undefined;
     // 每轮只在首个模型请求前比较，慢连接的 MCP 工具随后补入同一会话基线。
     this.capabilityChecked = false;
-    // 提前收尾的原因（轮次上限、重复调用保护）：不是失败，本轮已产出的回答仍然有效。
+    // 提前收尾的原因（重复调用保护等）：不是失败，本轮已产出的回答仍然有效。
     this.stopInfo = undefined;
     this.runError = undefined;
     this.lastAssistantError = undefined;
@@ -521,6 +526,7 @@ export class SessionHost {
   ) {
     return JSON.stringify({
       provider: config.providerId,
+      api: config.api,
       protocol: config.protocol,
       baseUrl: config.baseUrl,
       model: request.model || config.model,
@@ -542,6 +548,7 @@ export class SessionHost {
       extensions: resourcePaths?.extensions,
       // 宿主授权的 Pi 全局扩展文件清单变化同样重建：Pi 在会话创建时读取这些文件。
       extensionFiles: resourcePaths?.extensionFiles,
+      compaction: resourcePaths?.compaction,
     });
   }
 
@@ -566,15 +573,16 @@ export class SessionHost {
   /** 构建 AgentSession：显式 cwd/agentDir/settings/resources，不读用户 .pi 资源。 */
   async buildSession(runtime, config, request, dirs, seed, skillMetadata = new Map()) {
     if (dirs.cwd) { await mkdir(dirs.cwd, { recursive: true }); }
-    const model = await runtime.modelRuntime.apply(config, request);
+    const model = await runtime.modelRuntime.apply(config, request, {
+      modelsPath: runtime.modelsPath,
+      authPath: runtime.authPath,
+    });
     const settings = SettingsManager.inMemory({
       defaultTools: [],
       enabledModels: [`${model.provider}/${model.id}`],
       // 重试策略由 SessionHost.retrySettings 下发：agent 层 5 次、provider 层 2 次。
       retry: this.retrySettings,
-      // 会话级压缩预算：Cubird 会话通常远小于编码任务，保留窗口按对话规模收敛。
-      // 所有会话使用同一套压缩策略。
-      compaction: { enabled: true, reserveTokens: 8192, keepRecentTokens: 1000 },
+      compaction: runtime.compaction || DEFAULT_COMPACTION,
       // 提示缓存预热：同一会话的上下文在两次请求之间保持不变时重发一次请求，
       // 让供应商侧的 prompt cache 不过期，降低长会话的重复输入计费。
       cacheWarming: runtime.cacheWarmingMode,
@@ -688,7 +696,6 @@ export class SessionHost {
     try {
       piTools.installBuiltins(session, runtime.builtinTools);
       runtime.piTools = piTools;
-      installTurnBudget(session, runtime, TURN_LIMIT_ERROR);
       session.subscribe(event => this.onSessionEvent(runtime, event));
       await session.bindExtensions({
         abortHandler: () => { void session.abort(); },
@@ -1088,11 +1095,15 @@ export class SessionHost {
         prompts: runtime.promptPaths,
         extensions: runtime.extensionOptions,
         extensionFiles: runtime.extensionFiles,
+        compaction: runtime.compaction,
       },
       fingerprint,
       dirs.cwd,
     );
-    if (runtime.session && runtime.signature === signature) { return runtime.session; }
+    // 相同模型也可能已在设置页或 Pi CLI 中更换了请求头、协议或凭据。
+    if (runtime.session && runtime.signature === signature && await runtime.modelRuntime.isCurrent(runtime)) {
+      return runtime.session;
+    }
     await closePiSession(runtime, 'reload');
     const session = await this.buildSession(runtime, config, request, dirs, seed, skillMetadata);
     runtime.session = session;
@@ -1123,7 +1134,6 @@ export class SessionHost {
     runtime.toolTimeoutMs = normalizeTimeoutMs(payload.toolTimeoutMs, DEFAULT_TOOL_TIMEOUT_MS);
     // 文件并发控制默认启用；宿主可用 fileConcurrency:false 关闭。
     runtime.fileGuardEnabled = fileGuardEnabledOf(payload.fileConcurrency);
-    runtime.maxTurns = Math.max(1, Math.min(1024, Number(payload.maxTurns || config.maxTurns || 128)));
     runtime.maxRepeats = Math.max(1, Number(payload.maxRepeatedCalls || config.maxRepeatedCalls || DEFAULT_MAX_REPEATED_CALLS));
     runtime.systemPrompt = String(request.systemPrompt || '');
     // 供应商要求 function name 只含 [A-Za-z0-9_-]：先建立映射，会话注册与事件都用它；
@@ -1190,12 +1200,6 @@ export class SessionHost {
         }, signal);
         const next = typeof checked?.message === 'string' ? checked.message.trim() : '';
         if (!next) { break; }
-        // 轮次上限只阻止额外的下一轮，不影响已完成的回答。
-        if (runtime.turnCount >= runtime.maxTurns) {
-          runtime.stopError = TURN_LIMIT_ERROR;
-          runtime.stopInfo = { kind: 'turn-limit', reason: TURN_LIMIT_ERROR };
-          break;
-        }
         // 续跑提示来自宿主业务逻辑，同样按普通用户输入处理模板展开。
         await session.prompt(next, { expandPromptTemplates: true, source: 'rpc' });
       }
@@ -1281,6 +1285,7 @@ export class SessionHost {
   /** 释放某会话的内存实例（不触碰会话文件）。 */
   async dropRuntime(runtime) {
     await closePiSession(runtime);
+    await runtime.modelRuntime.dispose();
     this.conversations.delete(runtime.conversationId);
   }
 
@@ -1300,7 +1305,6 @@ export class SessionHost {
     };
     runtime.systemPrompt = '';
     runtime.toolNames = new Set();
-    runtime.maxTurns = 128;
     runtime.maxRepeats = DEFAULT_MAX_REPEATED_CALLS;
     if (!runtime.sessionFile()) throw new Error('当前会话没有可压缩的上下文。');
     if (!modelId) throw new Error('缺少模型标识，无法压缩会话。');
@@ -1531,10 +1535,30 @@ export class SessionHost {
     this.disposed = true;
     for (const runtime of this.conversations.values()) {
       try { await closePiSession(runtime); } catch (_) { /* 继续释放其他会话。 */ }
-      await runtime.modelRuntime.settle();
+      await runtime.modelRuntime.dispose();
     }
     this.conversations.clear();
   }
+}
+
+const DEFAULT_COMPACTION = Object.freeze({
+  enabled: true,
+  reserveTokens: 16384,
+  keepRecentTokens: 20000,
+});
+
+function nonNegativeInt(value, fallback) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : fallback;
+}
+
+/** 规范化 Pi 自动压缩参数；缺省或非法字段回退官方默认值。 */
+function compactionOf(raw) {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_COMPACTION };
+  return {
+    enabled: raw.enabled !== false,
+    reserveTokens: nonNegativeInt(raw.reserveTokens, DEFAULT_COMPACTION.reserveTokens),
+    keepRecentTokens: nonNegativeInt(raw.keepRecentTokens, DEFAULT_COMPACTION.keepRecentTokens),
+  };
 }
 
 /** 系统的缓存预热模式取值；非法值按关闭处理。 */

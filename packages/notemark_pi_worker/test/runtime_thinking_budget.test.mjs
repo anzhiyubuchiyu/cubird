@@ -50,7 +50,6 @@ test('思考预算：声明推理后请求带 thinking_token_budget，且正文�
       config: { ...baseConfig(provider.baseUrl), reasoningEffort: 'high' },
       request: requestFor(),
       input: { text: '想一想再答', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined, `不应失败：${error?.message}`);
     const body = provider.requests[0].body;
@@ -80,7 +79,6 @@ test('声明推理不改变系统提示词的角色：网关仍收到 system', a
       config: { ...baseConfig(provider.baseUrl), reasoningEffort: 'high' },
       request: requestFor(),
       input: { text: '你好', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined, `不应失败：${error?.message}`);
     const body = provider.requests[0].body;
@@ -107,7 +105,6 @@ test('同一会话切换思考强度时请求保留宿主选择的扩展档位',
         config: { ...baseConfig(provider.baseUrl), reasoningEffort },
         request: requestFor(),
         input: { text: '你好', images: [] },
-        maxTurns: 2,
       }, recorder);
       assert.ifError(error);
     }
@@ -132,7 +129,6 @@ test('关闭推理档位表后不声明推理，也不下发思考预算', async
       config: { ...baseConfig(provider.baseUrl), reasoningEnabled: false },
       request: requestFor(),
       input: { text: '你好', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(error, undefined, `不应失败：${error?.message}`);
     const body = provider.requests[0].body;

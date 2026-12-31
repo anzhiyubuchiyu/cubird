@@ -75,7 +75,6 @@ void main() {
         .runAgent(
           modelRequest('tool-hang'),
           executor: executor,
-          maxTurns: 2,
           maxRepeatedCalls: 2,
           session: sessionFor('tool-hang'),
           input: fixtureUserInput('执行命令'),
@@ -111,7 +110,6 @@ void main() {
         .runAgent(
           modelRequest('tool-hang'),
           executor: executor,
-          maxTurns: 2,
           maxRepeatedCalls: 2,
           session: sessionFor('tool-cancel'),
           input: fixtureUserInput('执行命令'),
@@ -135,7 +133,6 @@ void main() {
         .runAgent(
           fixtureRequest(content: '继续'),
           executor: FixtureExecutor(),
-          maxTurns: 2,
           maxRepeatedCalls: 2,
           session: sessionFor('tool-cancel'),
           input: fixtureUserInput('继续'),
@@ -163,7 +160,6 @@ void main() {
         .runAgent(
           modelRequest('deaf-cancel'),
           executor: executor,
-          maxTurns: 2,
           maxRepeatedCalls: 2,
           session: sessionFor('tool-deaf-cancel'),
           input: fixtureUserInput('执行命令'),
@@ -186,7 +182,6 @@ void main() {
         .runAgent(
           fixtureRequest(content: '恢复'),
           executor: FixtureExecutor(),
-          maxTurns: 2,
           maxRepeatedCalls: 2,
           session: sessionFor('tool-deaf-cancel'),
           input: fixtureUserInput('恢复'),
@@ -210,7 +205,6 @@ void main() {
         .runAgent(
           modelRequest('exit-mid-tool'),
           executor: executor,
-          maxTurns: 2,
           maxRepeatedCalls: 2,
           session: sessionFor('tool-exit'),
           input: fixtureUserInput('执行命令'),
@@ -228,7 +222,6 @@ void main() {
         .runAgent(
           fixtureRequest(content: '恢复'),
           executor: FixtureExecutor(),
-          maxTurns: 2,
           maxRepeatedCalls: 2,
           session: sessionFor('tool-exit'),
           input: fixtureUserInput('恢复'),
@@ -245,7 +238,6 @@ void main() {
         .runAgent(
           modelRequest('silent-exit', withTools: false),
           executor: FixtureExecutor(),
-          maxTurns: 1,
           maxRepeatedCalls: 1,
           session: sessionFor('tool-silent-exit'),
         )
@@ -264,7 +256,6 @@ void main() {
         .runAgent(
           modelRequest('stall', withTools: false),
           executor: FixtureExecutor(),
-          maxTurns: 1,
           maxRepeatedCalls: 1,
           session: sessionFor('tool-stall'),
         )
@@ -279,7 +270,6 @@ void main() {
         .runAgent(
           fixtureRequest(content: '恢复'),
           executor: FixtureExecutor(),
-          maxTurns: 2,
           maxRepeatedCalls: 2,
           session: sessionFor('tool-stall'),
           input: fixtureUserInput('恢复'),
@@ -300,7 +290,6 @@ void main() {
         .runAgent(
           modelRequest('fixture', withTools: false),
           executor: FixtureExecutor(),
-          maxTurns: 1,
           maxRepeatedCalls: 1,
           session: sessionFor('tool-request-timeout'),
           input: fixtureUserInput('慢注入'),

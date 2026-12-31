@@ -60,7 +60,6 @@ test('首次运行以历史为种子并把本轮输入作为唯一新用户消�
         ],
       }),
       input: { text: '本轮输入', images: [] },
-      maxTurns: 4,
     };
     const events = await runStart(host, payload, recorder);
     assert.equal(provider.requests.length, 1);
@@ -94,7 +93,6 @@ test('后续运行不重放历史，只投递本轮输入', async () => {
       config,
       request: requestFor(),
       input: { text: '第一句', images: [] },
-      maxTurns: 4,
     }, recorder);
     // 第二次运行：即使宿主仍传旧历史，也只能出现新输入。
     await runStart(host, {
@@ -109,7 +107,6 @@ test('后续运行不重放历史，只投递本轮输入', async () => {
         ],
       }),
       input: { text: '第二句', images: [] },
-      maxTurns: 4,
     }, recorder);
     const second = provider.requests[1].body.messages;
     const userTexts = second.filter(item => item.role === 'user').map(item => textOfContent(item.content));
@@ -134,7 +131,6 @@ test('重启后同一会话从 Pi 会话文件恢复历史', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '重启前', images: [] },
-      maxTurns: 2,
     }, createHostRecorder());
     await first.dispose();
 
@@ -146,7 +142,6 @@ test('重启后同一会话从 Pi 会话文件恢复历史', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '重启后', images: [] },
-      maxTurns: 2,
     }, recorder);
     const secondRequest = provider.requests[1].body.messages;
     const userTexts = secondRequest.filter(item => item.role === 'user').map(item => textOfContent(item.content));
@@ -181,7 +176,6 @@ test('宿主工具经 Pi 循环执行并回传结果', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor({ tools: [toolDefinition] }),
       input: { text: '帮我查', images: [] },
-      maxTurns: 4,
     }, recorder);
     assert.equal(toolCalls.length, 1);
     assert.equal(toolCalls[0].name, 'lookup');
@@ -218,7 +212,7 @@ test('文件来源仅送入当前运行的模型请求，冲突不覆盖，也�
     const payload = {
       conversationId: 'file-state', agentDir: workspace.dir, cwd: workspace.dir,
       builtinTools: ['read', 'write', 'edit'], config: configFor(provider.baseUrl),
-      request: requestFor(), input: { text: 'file', images: [] }, maxTurns: 8,
+      request: requestFor(), input: { text: 'file', images: [] },
     };
     const recorder = createHostRecorder({
       fileState: ({ sha256 }) => sha256 === sha256Of('one') ? { source: 'self' } : { source: 'human' },
@@ -264,7 +258,6 @@ test('usage 事件为单次请求用量且含 cacheRead 与嵌套 cost', async (
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '统计', images: [] },
-      maxTurns: 2,
     }, createHostRecorder());
     const usageEvents = events.filter(event => event.kind === 'event' && event.value.usage);
     assert.equal(usageEvents.length, 1);
@@ -302,7 +295,6 @@ test('动态 apiKey 每次请求都取最新值且不带前缀污染', async () 
       config,
       request: requestFor(),
       input: { text: '一', images: [] },
-      maxTurns: 2,
     }, recorder);
     key = 'key-second';
     await runStart(host, {
@@ -311,7 +303,6 @@ test('动态 apiKey 每次请求都取最新值且不带前缀污染', async () 
       config,
       request: requestFor(),
       input: { text: '二', images: [] },
-      maxTurns: 2,
     }, recorder);
     const firstAuth = provider.requests[0].headers.authorization;
     const secondAuth = provider.requests[1].headers.authorization;
@@ -338,7 +329,6 @@ test('prepare inject 只进入当次请求，不写入会话文件', async () =>
       config,
       request: requestFor(),
       input: { text: '第一轮', images: [] },
-      maxTurns: 2,
     }, recorder);
     assert.equal(
       provider.requests[0].body.messages.some(item => textOfContent(item.content) === '一次性提醒'), true,
@@ -350,7 +340,6 @@ test('prepare inject 只进入当次请求，不写入会话文件', async () =>
       config,
       request: requestFor(),
       input: { text: '第二轮', images: [] },
-      maxTurns: 2,
     }, recorder);
     const secondUserTexts = provider.requests[1].body.messages
       .filter(item => item.role === 'user').map(item => textOfContent(item.content));
@@ -380,7 +369,6 @@ test('取消会中断等待宿主的运行', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '取消我', images: [] },
-      maxTurns: 2,
     }, recorder.host, () => {}, controller.signal).catch(error => error);
     await new Promise(resolve => setTimeout(resolve, 60));
     controller.abort();
@@ -394,19 +382,21 @@ test('取消会中断等待宿主的运行', async () => {
   }
 });
 
-test('业务 finish 可要求续跑，轮次上限只阻止额外一轮', async () => {
+test('业务 finish 可要求续跑，未再要求续跑时自然结束', async () => {
   const workspace = await makeWorkspace();
   const provider = await startFixtureProvider(() => ({ text: '继续。', usage: usageFixture }));
   try {
     const host = new SessionHost();
-    const recorders = createHostRecorder({ finish: () => ({ message: '再来一轮' }) });
+    let count = 0;
+    const recorders = createHostRecorder({
+      finish: () => (count++ === 0 ? { message: '再来一轮' } : {}),
+    });
     await runStart(host, {
       conversationId: 'conv-finish',
       agentDir: workspace.dir,
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '开始', images: [] },
-      maxTurns: 2,
     }, recorders);
     // 第一轮正常回答 + 一次续跑 = 两次请求。
     assert.equal(provider.requests.length, 2);
@@ -423,9 +413,7 @@ test('业务 finish 可要求续跑，轮次上限只阻止额外一轮', async 
         config: configFor(limitedProvider.baseUrl),
         request: requestFor(),
         input: { text: '只答一次', images: [] },
-        maxTurns: 1,
       }, singleRecorder);
-      // maxTurns=1：正常回答不算错误，也不会有额外的错误事件。
       const errors = events.filter(event => event.kind === 'event' && event.value.error);
       assert.equal(errors.length, 0);
       assert.equal(limitedProvider.requests.length, 1);
@@ -450,15 +438,16 @@ test('compact 从会话文件冷启动并写入压缩条目', async () => {
     const recorder = createHostRecorder();
     const config = configFor(provider.baseUrl);
     // 会话内容需超过压缩保留窗口，Pi 才能切出可摘要的历史。
+    const compaction = { keepRecentTokens: 1000 };
     const filler = '会话内容'.repeat(600);
     for (const text of ['第一句', '第二句', '第三句']) {
       await runStart(first, {
         conversationId: 'conv-compact',
         agentDir: workspace.dir,
+        compaction,
         config,
         request: requestFor(),
         input: { text: `${text}${filler}`, images: [] },
-        maxTurns: 2,
       }, recorder);
     }
     await first.dispose();
@@ -470,6 +459,7 @@ test('compact 从会话文件冷启动并写入压缩条目', async () => {
     await second.compact({
       conversationId: 'conv-compact',
       agentDir: workspace.dir,
+      compaction,
       config,
       model: 'fixture',
       instructions: '压缩',
@@ -520,7 +510,6 @@ test('reset 只影响目标会话', async () => {
         config,
         request: requestFor(),
         input: { text: `你好 ${conversationId}`, images: [] },
-        maxTurns: 2,
       }, createHostRecorder());
     }
     const a = sessionFileFor(workspace.dir, 'conv-a');
@@ -552,7 +541,6 @@ test('只声明宿主工具且自定义系统提示词生效', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor({ systemPrompt: '仅使用宿主工具。', tools: [toolDefinition] }),
       input: { text: '工具清单', images: [] },
-      maxTurns: 2,
     }, recorder);
     const body = provider.requests[0].body;
     const declared = (body.tools ?? []).map(tool => tool.function?.name ?? tool.name);
@@ -586,7 +574,6 @@ test('宿主下发的内置工具集合被声明并可执行', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor({ tools: [toolDefinition] }),
       input: { text: '内置工具', images: [] },
-      maxTurns: 2,
     }, recorder);
     const declared = (provider.requests[0].body.tools ?? []).map(tool => tool.function?.name ?? tool.name);
     for (const name of ['read', 'write', 'grep', 'ls', 'lookup']) {
@@ -615,7 +602,6 @@ test('请求不携带 temperature，maxTokens 经 max_tokens 下发', async () =
       config: configFor(provider.baseUrl),
       request: requestFor({ maxTokens: 300 }),
       input: { text: '采样参数', images: [] },
-      maxTurns: 2,
     }, createHostRecorder());
     const body = provider.requests[0].body;
     assert.equal(body.temperature, undefined);
@@ -644,7 +630,6 @@ test('宿主落库失败会向上传播而不是当作成功', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '写入失败', images: [] },
-      maxTurns: 2,
     }, recorder.host, () => {}, new AbortController().signal), /宿主落库失败/);
     await host.dispose();
   } finally {
@@ -671,7 +656,6 @@ test('取消时的宿主回调失败不算运行错误', async () => {
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '取消', images: [] },
-      maxTurns: 2,
     }, recorder.host, () => {}, controller.signal);
     await host.dispose();
   } finally {
@@ -685,14 +669,20 @@ test('业务 finish 续跑产生的用户消息不带 isNewInput', async () => {
   const provider = await startFixtureProvider(() => ({ text: '续跑回答。', usage: usageFixture }));
   try {
     const host = new SessionHost();
-    const recorder = createHostRecorder({ finish: () => ({ message: '宿主续跑内容' }) });
+    let continued = false;
+    const recorder = createHostRecorder({
+      finish: () => {
+        if (continued) return undefined;
+        continued = true;
+        return { message: '宿主续跑内容' };
+      },
+    });
     await runStart(host, {
       conversationId: 'conv-finish-flag',
       agentDir: workspace.dir,
       config: configFor(provider.baseUrl),
       request: requestFor(),
       input: { text: '用户本轮输入', images: [] },
-      maxTurns: 3,
     }, recorder);
     const userMessages = recorder.messages.filter(entry => entry.message.role === 'user');
     const flagged = userMessages.filter(entry => entry.isNewInput === true);
@@ -722,7 +712,6 @@ test('系统提示词每轮变化都会生效且历史不重放', async () => {
         config,
         request: requestFor({ systemPrompt }),
         input: { text: `轮次${index}`, images: [] },
-        maxTurns: 2,
       }, createHostRecorder());
     }
     const systemOf = body => body.messages
@@ -779,7 +768,6 @@ test('provider 请求会移除严格 schema 不支持的 not，同时保留工�
         },
       }] }),
       input: { text: '帮我查', images: [] },
-      maxTurns: 4,
     }, recorder);
     assert.equal(toolCalls.length, 1);
     assert.deepEqual(JSON.parse(toolCalls[0].arguments), { query: '笔记' });

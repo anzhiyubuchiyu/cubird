@@ -15,6 +15,7 @@ import 'active_editor_bridge.dart';
 import 'codebase_runtime.dart';
 import 'assistant_ui_tools.dart';
 import 'assistant_user_question_dialog.dart';
+import 'memory_consolidator.dart';
 import 'memory_module_init.dart';
 import 'tools/assistant_tool_catalog.dart';
 import 'tools/tool_failure.dart';
@@ -230,7 +231,7 @@ class DesktopToolExecutor implements AssistantToolExecutor {
   final String? turnId;
   final String? projectId;
 
-  /// 当前轮已解析的记忆模块路径；由宿主注入，供 remember_memory 写入归属。
+  /// 当前轮已解析的记忆模块路径；由宿主注入，供 memory_save 写入归属。
   final String memoryModule;
 
   /// 文件工具根目录；空值使用空间附件目录。
@@ -377,7 +378,8 @@ class DesktopToolExecutor implements AssistantToolExecutor {
         );
     final decision = decide(mode);
     if (decision == PermissionDecision.deny) {
-      final reason = request.name == 'remember_memory'
+      final reason =
+          (request.name == 'memory_save' || request.name == 'memory_revise')
           ? '未授权：运行时记忆不可用。'
           : request.name.startsWith('team.')
           ? '未授权：当前成员没有团队协作权限。'

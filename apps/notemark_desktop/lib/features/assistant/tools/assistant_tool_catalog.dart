@@ -95,14 +95,15 @@ class AssistantToolSpec {
     if (name == 'remote_file' && !config.dataPermissions.remote) {
       return '远程权限已关闭';
     }
-    if (name == 'remember_memory' && !config.runtimeMemoryEnabled) {
+    if ((name == 'memory_save' || name == 'memory_revise') &&
+        !config.runtimeMemoryEnabled) {
       return '运行时记忆已关闭';
     }
     if (name == 'write_theme' &&
         config.disabledToolNames.contains('read_theme')) {
       return '需先启用 read_theme';
     }
-    if (name == 'write_memory_graph' &&
+    if (name == 'memory_revise' &&
         !config.dataPermissions.canRead(AssistantDataDomain.memory)) {
       return '需先允许记忆库读取';
     }
@@ -408,36 +409,118 @@ final List<AssistantToolSpec> desktopToolSpecs = [
   ..._collaborationTools,
 ];
 
-const _Fields _memoryFilter = {
-  'conversationId': _text,
-  'module': _text,
-  'offset': _offset,
-  'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100},
-};
 final _memoryTools = [
   _tool(
-    'read_memory_graph',
-    '按 id 读取项目记忆，或按最近更新时间分页浏览。',
-    access: _memoryRead,
-    fields: {'id': _text, ..._memoryFilter},
-  ),
-  _tool(
-    'search_memory_graph',
-    '搜索项目记忆，支持按相关性（score）或时间（recent）排序。',
+    'memory_search',
+    '搜索项目记忆（FTS5 混合检索、中文 trigram、图谱扩展与时间衰减），返回紧凑 L0 索引。需要正文时请调用 memory_get。',
     access: _memoryRead,
     fields: {
       'query': _text,
-      'kinds': _array(_choice(['module', 'fact', 'preference', 'decision'])),
+      'kinds': _array(
+        _choice(['fact', 'preference', 'decision', 'lesson', 'constraint', 'handoff']),
+      ),
+      'scope': _choice(['project', 'global', 'all']),
+      'module': _text,
+      'fileRef': _hint('按关联文件过滤，格式为 code:仓库相对路径'),
+      'asOfMs': {'type': 'integer', 'minimum': 0},
+      'includeSuperseded': {'type': 'boolean'},
       'order': _choice(['score', 'recent']),
-      ..._memoryFilter,
+      'offset': _offset,
+      'limit': {'type': 'integer', 'minimum': 1, 'maximum': 30},
     },
     required: ['query'],
   ),
-  _tool('list_memory_modules', '读取项目记忆模块树及其完整路径。', access: _memoryRead),
   _tool(
-    'initialize_memory_modules',
-    '整体覆盖项目记忆模块树；仅在用户明确要求初始化或重建时调用。',
+    'memory_get',
+    '按 id 批量读取记忆的 L2 完整正文、原话摘录、实体与引用核验状态。',
+    access: _memoryRead,
+    fields: {'ids': _array(_text, max: 20)},
+    required: ['ids'],
+  ),
+  _tool(
+    'memory_timeline',
+    '按记忆 id 或时间范围查看演进时间线与 supersedes 取代链。',
+    access: _memoryRead,
+    fields: {
+      'id': _text,
+      'afterMs': {'type': 'integer', 'minimum': 0},
+      'beforeMs': {'type': 'integer', 'minimum': 0},
+      'window': {'type': 'integer', 'minimum': 1, 'maximum': 20},
+    },
+  ),
+  _tool(
+    'memory_trace',
+    '回溯某条记忆对应的来源会话与原始消息摘录。',
+    access: _memoryRead,
+    fields: {'id': _text},
+    required: ['id'],
+  ),
+  _tool(
+    'memory_save',
+    '保存一条可长期复用的事实、偏好、决定、踩坑经验、硬约束或任务交接态。自动脱敏并检测重复/冲突。',
     access: _memoryWrite,
+    fields: {
+      'kind': _choice([
+        'fact',
+        'preference',
+        'decision',
+        'lesson',
+        'constraint',
+        'handoff',
+      ]),
+      'title': {..._text, 'maxLength': 80},
+      'summary': {..._text, 'maxLength': 200},
+      'body': {..._text, 'maxLength': 1200},
+      'rawQuote': {..._text, 'maxLength': 600},
+      'scope': _choice(['project', 'global']),
+      'entities': _array(_text, max: 8),
+      'objectRefs': _array(_hint('关联对象，支持 code:相对路径 / symbol:限定名 / doc:id'), max: 8),
+      'module': _text,
+      'supersedesId': _hint('若明确取代某条旧记忆，传入旧记忆 id'),
+      'pinned': {'type': 'boolean'},
+    },
+    required: ['kind', 'body'],
+  ),
+  _tool(
+    'memory_revise',
+    '修订记忆、用新内容取代旧记忆、置顶/取消置顶或提交遗忘提案。',
+    access: _memoryWrite,
+    fields: {
+      'id': _text,
+      'title': {..._text, 'maxLength': 80},
+      'summary': {..._text, 'maxLength': 200},
+      'body': {..._text, 'maxLength': 1200},
+      'module': _text,
+      'entities': _array(_text, max: 8),
+      'objectRefs': _array(_text, max: 8),
+      'reason': _text,
+    },
+    required: ['id'],
+    actions: {
+      'correct': ('memory_revise', ['id']),
+      'supersede': ('memory_revise', ['id', 'body']),
+      'pin': ('memory_revise', ['id']),
+      'unpin': ('memory_revise', ['id']),
+      'propose_forget': ('memory_revise', ['id']),
+    },
+    defaultAction: 'correct',
+  ),
+  _tool(
+    'memory_pages',
+    '读取或请求刷新项目活文档（overview / conventions / decisions / preferences）。',
+    access: _memoryRead,
+    fields: {'slug': _text},
+    actions: {
+      'list': ('memory_pages', []),
+      'read': ('memory_pages', ['slug']),
+      'refresh': ('memory_pages', ['slug']),
+    },
+    defaultAction: 'list',
+  ),
+  _tool(
+    'memory_modules',
+    '读取或整体覆盖项目记忆模块树；仅在用户明确要求初始化或重建时使用 initialize。',
+    access: _memoryRead,
     fields: {
       'modules': _array(
         _object(
@@ -450,27 +533,11 @@ final _memoryTools = [
         ),
       ),
     },
-    required: ['modules'],
-  ),
-  _tool(
-    'remember_memory',
-    '保存一条可长期复用的用户事实、偏好或决定；未指定有效模块时归入未分类。',
-    access: _memoryWrite,
-    fields: {
-      'kind': _choice(['fact', 'preference', 'decision']),
-      'text': {..._text, 'maxLength': 500},
-      'entities': _array(_text, max: 8),
-      'objectRefs': _array(_hint('关联的当前项目文件，格式为 code:仓库相对路径'), max: 8),
-      'module': _text,
+    actions: {
+      'list': ('memory_modules', []),
+      'initialize': ('memory_modules', ['modules']),
     },
-    required: ['kind', 'text'],
-  ),
-  _tool(
-    'write_memory_graph',
-    '仅调整本轮已确认记忆的模块归属，不修改正文。',
-    access: _memoryWrite,
-    fields: {'id': _text, 'module': _hint('已初始化的模块完整路径')},
-    required: ['id', 'module'],
+    defaultAction: 'list',
   ),
 ];
 

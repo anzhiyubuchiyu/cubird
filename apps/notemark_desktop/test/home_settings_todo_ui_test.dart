@@ -381,7 +381,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.byType(SettingsPage), findsOneWidget);
-    expect(find.text('更改自动保存，无需手动提交'), findsOneWidget);
+    expect(find.text('多数设置自动保存'), findsOneWidget);
     expect(find.text('主题模式'), findsOneWidget);
     for (final String label in <String>['跟随系统', '浅色', '深色']) {
       expect(find.text(label), findsWidgets, reason: '主题模式缺「$label」');
@@ -420,19 +420,26 @@ void main() {
     await tester.pump();
 
     for (final String tab in <String>[
-      '模型配置',
-      '用量统计',
-      '记忆图谱',
-      'MCP 配置',
-      'Skill 配置',
-      'Pi 兼容',
-      '项目指令',
-      '内置函数',
+      '模型',
+      '会话',
+      'MCP',
+      '技能',
+      '工具',
+      '扩展',
+      '记忆',
+      '用量',
     ]) {
-      expect(find.text(tab), findsOneWidget, reason: 'AI 页缺「$tab」标签');
+      expect(
+        find.descendant(
+          of: find.byType(NotemarkTabBar),
+          matching: find.text(tab),
+        ),
+        findsOneWidget,
+        reason: 'AI 页缺「$tab」标签',
+      );
     }
     // 旧入口不再作为独立行重复出现。
-    expect(find.text('AI 配置'), findsOneWidget);
+    expect(find.text('模型与供应商'), findsOneWidget);
     for (final String legacy in <String>['模型供应商', 'Token 用量', '系统指令']) {
       expect(find.text(legacy), findsNothing, reason: '旧入口「$legacy」应已收敛');
     }

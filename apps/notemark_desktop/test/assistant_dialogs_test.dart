@@ -37,10 +37,17 @@ AssistantService _service() {
   final Directory root = Directory.systemTemp.createTempSync(
     'notemark_dialogs_',
   );
+  final Directory piDir = Directory.systemTemp.createTempSync(
+    'notemark_dialogs_pi_',
+  );
   addTearDown(() => root.deleteSync(recursive: true));
+  addTearDown(() {
+    if (piDir.existsSync()) piDir.deleteSync(recursive: true);
+  });
   final AssistantService service = _FakeMcpService(
     paths: NotemarkV2PathsImpl(root.path),
     secureStorage: _MemorySecureStorage(),
+    piGlobalAgentDir: piDir.path,
   );
   // 先释放数据库句柄，再删临时目录：Windows 上仍打开的文件会让删除失败。
   addTearDown(service.dispose);
@@ -65,10 +72,13 @@ class _ReplyGateway implements AssistantChatGateway {
 
 /// MCP 连接测试不拉起真实子进程，用空工具清单确认添加与启用链路。
 class _FakeMcpService extends AssistantService {
-  _FakeMcpService({required super.paths, required super.secureStorage})
-    : super(
-        codebaseRuntime: CodebaseRuntime(bundleDirectory: p.absolute('assets')),
-      );
+  _FakeMcpService({
+    required super.paths,
+    required super.secureStorage,
+    super.piGlobalAgentDir,
+  }) : super(
+         codebaseRuntime: CodebaseRuntime(bundleDirectory: p.absolute('assets')),
+       );
 
   List<AssistantMcpServer> globalServers = const [];
 
@@ -272,7 +282,14 @@ void main() {
     final Finder toggle = find.byKey(
       const ValueKey<String>('mcp-enable-mcp-1'),
     );
-    expect(tester.widget<Switch>(toggle).value, isTrue);
+    expect(
+      tester
+          .widget<Switch>(
+            find.descendant(of: toggle, matching: find.byType(Switch)),
+          )
+          .value,
+      isTrue,
+    );
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     late List<AssistantMcpServer> saved;
@@ -340,7 +357,7 @@ void main() {
 
     expect(find.text('tavily'), findsOneWidget);
     expect(find.text('HTTP'), findsOneWidget);
-    expect(find.textContaining('下一轮对话生效'), findsOneWidget);
+    expect(find.textContaining('下一轮生效'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('mcp-connect-mcp-http')),
       findsOneWidget,
@@ -430,12 +447,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('检索后调用'), findsOneWidget);
     expect(find.byKey(const ValueKey('mcp-exposure-global')), findsNothing);
-    expect(find.textContaining('已配置 2 个，向模型开放 1 个'), findsOneWidget);
-    expect(find.text('Pi 全局'), findsNWidgets(2));
+    expect(find.textContaining('已配置 2 个，开放 1 个'), findsOneWidget);
+    expect(find.textContaining('Pi 全局'), findsWidgets);
     expect(find.text('已隐藏'), findsOneWidget);
     expect(find.text('模型无法查看或调用该服务的工具'), findsOneWidget);
     expect(find.text('直接调用'), findsNothing);
-    expect(find.text('在 Pi 的 mcp.json 中修改'), findsNWidgets(2));
+    expect(
+      find.byTooltip('来自 Pi mcp.json，请在 Pi 中修改'),
+      findsNWidgets(2),
+    );
   });
 
   testWidgets('MCP 卡片可切换工具调用方式并落盘', (WidgetTester tester) async {
@@ -559,6 +579,58 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('capability-save')));
     expect(saved?.disabledToolNames, {'edit_note'});
     expect(saved?.dataPermissions, AssistantDataPermissions.all);
+  });
+
+  testWidgets('内置函数行的明暗只反映勾选偏好，不因权限受限而被默认压暗', (tester) async {
+    final service = _service();
+    // 只读模式：写工具因权限暂不可用，但用户没有手动关闭它。
+    const config = AiProviderConfig(
+      providerId: 'custom',
+      protocol: AiProtocol.chatCompletions,
+      baseUrl: '',
+      model: 'test',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: NotemarkTheme.light(),
+        home: Scaffold(
+          body: AssistantCapabilitySettingsView(
+            config: config,
+            service: service,
+            skills: false,
+            onSaved: (AiProviderConfig _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final Finder row = find.byKey(const ValueKey('tool-create_note'));
+    expect(
+      find.descendant(of: row, matching: find.text('笔记写入 · 工作区只读')),
+      findsOneWidget,
+    );
+    // 未手动关闭：复选框保持勾选，图标与文字的明暗一致（都不压暗）。
+    final Finder checkbox = find.descendant(
+      of: row,
+      matching: find.byType(Checkbox),
+    );
+    expect(tester.widget<Checkbox>(checkbox).value, isTrue);
+    for (final AnimatedOpacity fade in tester.widgetList<AnimatedOpacity>(
+      find.descendant(of: row, matching: find.byType(AnimatedOpacity)),
+    )) {
+      expect(fade.opacity, 1.0, reason: '权限受限但未关闭的工具不应被压暗');
+    }
+
+    // 手动关闭后，整行（图标与文字）才一起压暗。
+    await tester.ensureVisible(checkbox);
+    await tester.tap(checkbox);
+    await tester.pumpAndSettle();
+    for (final AnimatedOpacity fade in tester.widgetList<AnimatedOpacity>(
+      find.descendant(of: row, matching: find.byType(AnimatedOpacity)),
+    )) {
+      expect(fade.opacity, 0.45, reason: '手动关闭的工具才压暗');
+    }
   });
 
   testWidgets('内置 codebase-memory 始终启用、可预览且不能移除', (tester) async {
@@ -774,10 +846,12 @@ void main() {
       ),
     );
 
-    expect(find.text('模型自主运行时记忆'), findsOneWidget);
+    expect(find.text('运行时记忆'), findsOneWidget);
     expect(find.text('自动路由模块'), findsNothing, reason: '模块归属不再由开关控制');
-    expect(find.textContaining('读写范围受记忆库权限限制'), findsOneWidget);
-    await tester.tap(find.byType(SwitchListTile));
+    expect(find.textContaining('按需保存与检索长期事实'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('memory-runtime-switch')),
+    );
     await tester.pumpAndSettle();
 
     expect(changed, isTrue);
@@ -928,12 +1002,8 @@ void main() {
     expect(offField.enabled, isFalse);
     expect(offField.decoration?.hintText, '关闭思考');
     expect(find.text('添加档位'), findsOneWidget);
-    expect(find.text('更多参数'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey<String>('provider-turns')),
-      findsNothing,
-      reason: '更多参数默认折叠',
-    );
+    expect(find.byKey(const ValueKey<String>('provider-turns')), findsNothing);
+    expect(find.text('更多参数'), findsNothing);
 
     await _tapKey(tester, 'provider-reasoning-enabled');
     expect(find.byType(Autocomplete<String>), findsNothing);
@@ -1108,7 +1178,7 @@ void main() {
     expect(tester.widget<TextField>(keyFinder).obscureText, isTrue);
   });
 
-  testWidgets('模型设置：档位切换与更多参数保留运行轮次', (WidgetTester tester) async {
+  testWidgets('模型设置：档位切换保留当前思考档位', (WidgetTester tester) async {
     final _ProviderDialogResult result = await _openProviderDialog(
       tester,
       service: _service(),
@@ -1133,20 +1203,14 @@ void main() {
       reason: '档位切到 high 后 API 参数值输入框可用',
     );
 
-    await _tapKey(tester, 'provider-advanced');
-    expect(
-      find.byKey(const ValueKey<String>('provider-turns')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey<String>('provider-turns')), findsNothing);
     expect(find.text('Temperature'), findsNothing);
     expect(find.text('思考强度'), findsNothing);
 
-    await _typeKey(tester, 'provider-turns', '256');
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
     expect(result.value, isNotNull);
-    expect(result.value!.config.maxTurns, 256);
     expect(
       result.value!.config.reasoningEffort,
       'high',

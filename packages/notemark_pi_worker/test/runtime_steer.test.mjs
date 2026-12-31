@@ -94,7 +94,6 @@ test('运行中 steer 进入下一次模型请求，并以「引导」回显给�
         config: configFor(provider.baseUrl),
         request: requestFor({ tools: [toolDefinition] }),
         input: { text: '帮我查', images: [] },
-        maxTurns: 4,
       },
     });
     // 宿主回调帧按顺序应答，直到本轮结束。
@@ -185,7 +184,6 @@ test('运行中通过 /skill 发送引导时，展开后的回显仍结清原投
         request: requestFor({ tools: [toolDefinition] }),
         input: { text: '帮我查', images: [] },
         skillFiles: { [skillFile]: 'codebase-memory' },
-        maxTurns: 4,
       },
     });
     const started = Date.now();
@@ -234,7 +232,6 @@ test('会话不在跑时 steer 帧回报 parked，由宿主按排队处理', asy
         config: configFor(provider.baseUrl),
         request: requestFor(),
         input: { text: '第一轮', images: [] },
-        maxTurns: 2,
       },
     });
     const started = Date.now();
@@ -280,7 +277,6 @@ test('clearSteering 取回未送达的引导正文', async () => {
         config: configFor(provider.baseUrl),
         request: requestFor(),
         input: { text: '第一轮', images: [] },
-        maxTurns: 2,
       },
     });
     const started = Date.now();

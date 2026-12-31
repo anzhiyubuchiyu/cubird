@@ -589,9 +589,10 @@ class _AssistantModelMenuState extends State<AssistantModelMenu> {
     );
   }
 
-  /// 模型行：点击进入供应商列表；行尾箭头表示可切换。
+  /// 模型行：点击进入供应商列表；行尾显示当前模型的真实协议与切换箭头。
   Widget _modelRow(ThemeData theme) {
     final ColorScheme scheme = theme.colorScheme;
+    final String protocol = piApiShortLabel(widget.config.api);
     return _MenuRow(
       rowKey: const ValueKey<String>('assistant-model-menu-row'),
       onTap: () => setState(() => _showProfiles = true),
@@ -599,9 +600,26 @@ class _AssistantModelMenuState extends State<AssistantModelMenu> {
         data: IconThemeData(size: 14, color: scheme.onSurfaceVariant),
         child: const LucideIcon('bot'),
       ),
-      trailing: IconTheme(
-        data: IconThemeData(size: 15, color: scheme.onSurfaceVariant),
-        child: const LucideIcon('chevron-right'),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (protocol.isNotEmpty) ...<Widget>[
+            Text(
+              protocol,
+              style: TextStyle(
+                fontFamily: NotemarkTheme.monoFont,
+                fontFamilyFallback: NotemarkTheme.monoFallback,
+                fontSize: 11,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+          ],
+          IconTheme(
+            data: IconThemeData(size: 15, color: scheme.onSurfaceVariant),
+            child: const LucideIcon('chevron-right'),
+          ),
+        ],
       ),
       child: Text(
         _modelCaption,
@@ -703,6 +721,7 @@ class _AssistantModelMenuState extends State<AssistantModelMenu> {
     final ColorScheme scheme = theme.colorScheme;
     final bool active = profile.id == widget.activeProfileId;
     final String model = profile.config.model.trim();
+    final String protocol = piApiShortLabel(profile.config.api);
     return Material(
       color: active
           ? scheme.primary.withValues(alpha: 0.10)
@@ -733,14 +752,34 @@ class _AssistantModelMenuState extends State<AssistantModelMenu> {
                         fontWeight: active ? FontWeight.w600 : FontWeight.w400,
                       ),
                     ),
-                    const SizedBox(height: 1),
-                    Text(
-                      model.isEmpty ? '未选择模型' : model,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            model.isEmpty ? '未选择模型' : model,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        if (protocol.isNotEmpty) ...<Widget>[
+                          const SizedBox(width: AppSpacing.sm),
+                          Text(
+                            protocol,
+                            style: TextStyle(
+                              fontFamily: NotemarkTheme.monoFont,
+                              fontFamilyFallback: NotemarkTheme.monoFallback,
+                              fontSize: 10.5,
+                              color: scheme.onSurfaceVariant.withValues(
+                                alpha: 0.85,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),
