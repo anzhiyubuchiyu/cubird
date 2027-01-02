@@ -11,6 +11,12 @@ Cubird 桌面端（Flutter，Windows）。
 - Pi 内置文件和命令工具使用本轮工作目录。普通 MCP、工具检索、模板和斜杠技能展开由 Pi 提供。宿主负责业务工具授权与执行、技能来源、记忆和目标调度。详见 [工具职责与分层](../../docs/agent-tools.md)。
 - 聊天支持图片输入与附件；不提供图像生成与编辑。
 
+## 桌面服务
+
+- **外部访问 MCP 服务**：设置「外部访问」内置仅绑定 `127.0.0.1` 的 Streamable HTTP MCP 服务（默认端口 `17321`，路径 `/mcp`），通过共享 SSH/SFTP 服务层向外部客户端暴露已授权主机；Bearer Token 存系统安全存储，支持三类调用策略与最近 200 条审计记录。详见 [工具职责与分层](../../docs/agent-tools.md#外部访问本地-mcp-服务)。
+- **跨设备加密同步**：设置「同步」支持专用服务端 `cubird-server`（`../../sync-server/cloudflare`，Cloudflare Workers + Durable Objects + R2，WebSocket 实时流式推送）以及 S3 / WebDAV / SFTP（手动与定时轮询），采用 PBKDF2-HMAC-SHA256 + AES-256-GCM 端到端加密信封。
+- **工作台与导航**：三栏分屏多标签统一使用四角对称方圆形标签（`NotemarkSquircleTab`）；窗口前进/后退历史（`DesktopNavigationHistory`）跳过仅切换侧栏的枢纽路由并剔除已关闭标签。
+
 ## Getting Started
 
 ```powershell

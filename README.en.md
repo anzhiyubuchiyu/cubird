@@ -61,20 +61,22 @@ Cubird's AGENT pairs the **Pi runtime (`notemark_pi_worker`)** with a **Dart hos
 
 - **Block-based Markdown editor**: in-house editing engine with headings, lists, tables (cross-cell rectangular selection with header-preserving copy), syntax-highlighted code blocks, math formulas, native Mermaid diagrams, annotations, outlines, find/replace, wiki-link insertion, and DOCX / PDF export; supports save-on-switch or manual save.
 - **Knowledge organization & global search**: nested knowledge-base folders, flat notes, project- and tag-filtered todos, link sets, wiki-link graph, attachment reference scanning and cleanup, restorable recycle bin, full-text search, and a `Ctrl+K` command palette.
-- **Three-column split workbench**: up to three columns with horizontal/vertical nested splits, cross-column tab dragging, pinned tabs, reopen closed tab (`Ctrl+Shift+T`), `Ctrl+Tab` cycling, and `Ctrl+1..9` jump.
+- **Three-column split workbench**: up to three columns with horizontal/vertical nested splits, symmetric squircle tabs, cross-column tab dragging, pinned tabs, reopen closed tab (`Ctrl+Shift+T`), `Ctrl+Tab` cycling, and `Ctrl+1..9` jump; back/forward navigation history skips sidebar hub routes, drops closed tabs from both stacks, and supports mouse side buttons and browser back/forward keys.
 - **Windows ConPTY terminal**: PowerShell, CMD, WSL, and SSH (password / key / agent auth with credentials kept in secure storage); full VT screen model runs vim, less, Claude Code, and other full-screen TUIs; take over input or detach the AI link at any time.
 - **Local & remote file management**: browse and edit local text/Markdown files from the sidebar; manage **SFTP / FTP / SMB** hosts in the dedicated **Remote Files** view with host-key trust storage, transfer queue, and drag-and-drop upload.
+- **External access (local MCP server)**: optionally enable a loopback-only Streamable HTTP MCP server (`127.0.0.1:17321/mcp` by default) under Settings → External Access to expose authorized SSH hosts and derived SFTP (`ssh_list_hosts`, `ssh_open`, `ssh_read`, `ssh_send`, `ssh_close`, `remote_file`) to external MCP clients; validates Bearer Token (stored in secure storage), `Host`, and `Origin`, enforces per-category allow/confirm/deny policies (read, terminal, transfer), and keeps the latest 200 audit entries.
+- **Cross-device encrypted sync**: under Settings → Sync, supports the dedicated `cubird-server` (`sync-server/cloudflare`, Cloudflare Workers + Durable Objects + R2 with WebSocket streaming) plus **S3 / WebDAV / SFTP** (manual and polling); uses PBKDF2-HMAC-SHA256 + AES-256-GCM end-to-end encrypted envelopes with independent space domains (knowledge, todos, attachments, AI memories, learning) and global domains (app settings, AI config, Pi global config, space registry, plus opt-in sensitive AI/remote credential domains) and configurable conflict policies (keep copy, prefer local, prefer remote).
 - **Data portability & customization**: MD / TXT / JSONL / portable ZIP (with attachments) import/export, space backup/restore, built-in and custom JSON themes, custom fonts, system tray, desktop notifications, single-instance guard, and data-directory locking.
 
 ## Screenshots
 
-| Workbench home | Memory graph & project cognition |
+| Workbench home | AGENT interface |
 | :---: | :---: |
-| ![Workbench home: search, quick start, recent items, and todo overview](image/工作台首页.png) | ![Memory graph: dual view for memory and project cognition showing code structure and relationships](image/记忆图谱.png) |
-| **ConPTY terminal** | **AGENT interface** |
-| ![Terminal: ConPTY-based PowerShell session running full-screen TUIs such as Claude Code](image/终端.png) | ![AGENT interface: conversations grouped by workspace with model, reasoning effort, and permission controls](image/agent界面.png) |
-| **Theme library** | **Todos & global search** |
-| ![Theme library: built-in Claude and blue-gray light/dark palettes](image/主题库.png) | ![Todos and search: task panel with the global search overlay](image/待办与搜索.png) |
+| ![Workbench home: search, quick start, recent items, and todo overview](image/工作台首页.png) | ![AGENT interface: conversations grouped by workspace with the floating composer showing model, reasoning effort, and permission controls](image/agent界面.png) |
+| **Memory graph** | **Project cognition** |
+| ![Memory graph: project memory and module relationships with 2D / 3D / mind-map views](image/记忆图谱.png) | ![Project cognition: file, node, and call-graph view powered by bundled Codebase Memory](image/项目认知.png) |
+| **ConPTY terminal** | **Todos** |
+| ![Terminal: ConPTY-based PowerShell session running full-screen TUIs such as Claude Code](image/终端.png) | ![Todos: task filter sidebar and new-todo view](image/待办与搜索.png) |
 
 ## For Developers
 
@@ -91,7 +93,7 @@ Cubird's AGENT pairs the **Pi runtime (`notemark_pi_worker`)** with a **Dart hos
 | Secure storage | `flutter_secure_storage` plus encrypted credential store |
 | Remote protocols | `dartssh2` (SSH / SFTP), `ftpconnect` (FTP), and SMB client |
 | Rich text & export | In-house block editing core, `flutter_math_fork`, code highlighting, native Mermaid rendering, `pdf` / `printing`, DOCX export |
-| AI & code index | Node child process `notemark_pi_worker` (`@earendil-works/pi-coding-agent`, `@earendil-works/pi-ai` over private stdio IPC) + `codebase-memory-mcp` v0.12.1 |
+| AI & code index | Node child process `notemark_pi_worker` (`@earendil-works/pi-coding-agent`, `@earendil-works/pi-ai` over private stdio IPC; single-file SEA also embeds the official Pi CLI runtime) + lightweight Pi CLI launcher (`notemark_pi_cli\pi.exe` and `pi.cmd`, exposing `~/.pi/agent` config to standalone gateways such as `magpie`) + `codebase-memory-mcp` v0.12.1 |
 
 ### Repository Layout
 
@@ -107,6 +109,7 @@ Cubird's AGENT pairs the **Pi runtime (`notemark_pi_worker`)** with a **Dart hos
 │  ├─ notemark_ai/               # AI protocol layer: Pi gateway, tools, MCP, sub-agents, memory
 │  ├─ notemark_diagnostics/      # Diagnostics: in-memory ring logger
 │  └─ notemark_pi_worker/        # Node child process: AGENT runtime host (outside the Dart workspace)
+├─ sync-server/cloudflare/       # Optional sync server: Cloudflare Workers + Durable Objects + R2
 ├─ third_party/codebase-memory/  # Codebase Memory MCP v0.12.1 release info and licensing
 ├─ docs/                         # Topic docs (tool layers & inventory, memory graph)
 ├─ image/                        # README logo and screenshots
@@ -164,7 +167,7 @@ $env:NOTEMARK_AI_DATA_ROOT = "D:\CubirdAiConfig"
 
 #### Build & Package
 
-Release builds bundle both the single-file **Pi worker** (Node runtime, worker bundle, `quickjs.wasm`, `photon_rs_bg.wasm`) and **Codebase Memory MCP v0.12.1** (CMake verifies SHA-256 and extracts into `notemark_codebase\`). `notemark_desktop.exe` **cannot be distributed on its own**.
+Release builds bundle the single-file **Pi worker / CLI runtime** (`notemark_pi_worker.exe`, embedding the Node runtime, worker/CLI bundles, `quickjs.wasm`, `photon_rs_bg.wasm`, and Pi CLI static assets), the lightweight **Pi CLI launcher** (`notemark_pi_cli\pi.exe` and `pi.cmd`, sharing the worker SEA and defaulting to `~/.pi/agent`), and **Codebase Memory MCP v0.12.1** (CMake verifies SHA-256 and extracts into `notemark_codebase\`, with no separate engine install or `PATH` setup required). `notemark_desktop.exe` **cannot be distributed on its own**.
 
 ```powershell
 # Build and generate installer -> apps\notemark_desktop\dist\Cubird-<version>-setup.exe
@@ -177,10 +180,11 @@ apps\notemark_desktop\installer\build-boxed.cmd
 <details>
 <summary>Manual release build, script flags & distribution notes</summary>
 
-1. **Build the single-file Pi worker** (run inside `packages\notemark_pi_worker`; rebuild after modifying the worker):
+1. **Build the single-file Pi worker and Pi CLI launcher** (run inside `packages\notemark_pi_worker`; rebuild after modifying the worker or Pi dependencies):
 
    ```powershell
    node-runtime\node.exe scripts\build-sea.mjs dist\notemark_pi_worker.exe --node node-runtime\node.exe
+   node-runtime\node.exe scripts\build-pi-cli.mjs dist\notemark_pi_cli --worker dist\notemark_pi_worker.exe
    ```
 
 2. **Build Flutter release with obfuscation** (run inside `apps\notemark_desktop`; symbolicate crash stacks with `build\symbols` via `flutter symbolize`):
@@ -189,13 +193,15 @@ apps\notemark_desktop\installer\build-boxed.cmd
    flutter build windows --release --obfuscate --split-debug-info=build\symbols
    ```
 
-3. **Artifacts & checks**: output goes to `apps\notemark_desktop\build\windows\x64\runner\Release\`. Packaging scripts verify `app.so` obfuscation markers, embedded Pi worker assets, `notemark_codebase\` engine/license/skill files, and reject unregistered `notemark_*` directories.
+3. **Artifacts & checks**: output goes to `apps\notemark_desktop\build\windows\x64\runner\Release\`. Packaging scripts verify `app.so` obfuscation markers, embedded Pi worker assets, `notemark_pi_cli` version and runtime files, `notemark_codebase\` engine/license/skill files, and reject unregistered `notemark_*` directories.
 4. **Common script flags**:
    - `build-installer.cmd -SkipBuild`: rebuild only the installer from an existing obfuscated Release directory.
    - `build-installer.cmd -IsccPath "<path to ISCC.exe>"`: override the Inno Setup compiler path.
    - `build-boxed.cmd -SkipBuild [-ReleaseDir "<dir>"]`: repackage an existing Release directory (powered by Enigma Virtual Box, freeware; `-ReleaseDir` is invalid when running a full build).
 5. **Install & distribution notes**:
-   - The installer targets `%LOCALAPPDATA%\Programs\Cubird` per user without admin rights. Uninstall preserves `%APPDATA%\Notemark` and `%APPDATA%\com.notemark` by default (with an explicit checkbox to remove them).
+   - The installer targets `%LOCALAPPDATA%\Programs\Cubird` per user without admin rights. It adds `{app}\notemark_pi_cli` to the current user `PATH` by default and records it under `HKCU\Software\Notemark\PiCliPathEntry` (removed and replaced on directory change or unchecked during upgrade). Uninstall removes the recorded `PATH` entry and registry key, then offers an interactive option to delete `%APPDATA%\Notemark`, `%APPDATA%\com.notemark`, and any boxed residual `%LOCALAPPDATA%\Notemark\pi-cli` (silent uninstall keeps all data).
+   - Run the new installer directly to upgrade in place: before copying files, it stops residual processes located under the install directory (requesting graceful exit first, then forcing the process tree on timeout) without touching an independently installed `%LOCALAPPDATA%\Programs\codebase-memory-mcp`. On the app side, child processes are attached to a kill-on-close Job object so they terminate with the app.
+   - The boxed single-file build extracts `pi.exe`, `pi.cmd`, and `notemark_pi_worker.exe` to `%LOCALAPPDATA%\Notemark\pi-cli` on first launch (verified idempotently by SHA-256 manifest) and adds it to the current user `PATH`; run `Cubird-<version>-boxed.exe --cleanup-pi-cli` to remove the extracted directory and `PATH` entry.
    - Release artifacts are unsigned; production distribution requires a code-signing certificate (sign the boxed executable after packing). Review Inno Setup 6.5+ commercial licensing before commercial redistribution.
    - Do not pack `flutter_windows.dll` with UPX; `data\app.so` is ELF and relies on Dart obfuscation. Enigma Virtual Box is packaging, not encryption.
 

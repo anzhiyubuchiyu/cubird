@@ -204,6 +204,14 @@ Cubird 的 69 个内置函数由 `desktopToolSpecs` 定义。`action` 选择同�
 - `list` 按 `remotePath` 列出目录，默认家目录。用 `count` 和 `offset` 分页，每页默认 100 项，最多 200 项。存在下一页时返回 `next_offset`。
 - `upload` 和 `download` 均要求工作区写入权限，默认档和编辑档需逐次确认。`remotePath` 包含文件名，`localPath` 是当前工作目录中的相对路径。目标文件必须不存在。下载可传 `sha256` 校验，失败会清理未完成的本地文件。
 
+### 外部访问（本地 MCP 服务）
+
+设置「外部访问」可按需启动内置的 Streamable HTTP MCP 服务 `cubird-remote`（`apps/notemark_desktop/lib/features/remote_mcp/remote_mcp_server.dart`），默认监听 `http://127.0.0.1:17321/mcp`（仅回环地址）。该服务与桌面端 AGENT 复用同一套共享 SSH 终端服务（`ssh_terminal_service.dart`）与 SFTP 服务（`ssh_remote_file_service.dart`），不单独持有凭据。
+
+- **鉴权与边界**：每个请求校验 `Host`、`Origin` 与 Bearer Token（按客户端 ID 独立存放在系统安全存储，设置库只保存客户端元数据与策略）。外部会话归入 `external` 空间与 `ext:<client.id>` 会话标识，按只读（`ssh_list_hosts` / `ssh_read` / `remote_file(list)`）、终端交互（`ssh_open` / `ssh_send` / `ssh_close`）、文件传输（`remote_file(upload/download)`）三类策略独立配置 `allow` / `confirm` / `deny`。
+- **信任与安全**：仅暴露已开启「允许 AI 访问」的 SSH 主机；`ssh_open` 与 `remote_file` 均强制 `requireTrust: true`（未核验指纹时拒绝），`remote_file` 在传输过程中还会复查总开关、客户端是否仍在册以及主机授权状态。外部客户端的 `upload` / `download` 使用本地绝对文件路径，仅创建新文件不覆盖已有文件，下载支持 `sha256` 校验。
+- **审计与暴露工具**：记录最近 200 条调用审计。暴露 `ssh_list_hosts`、`ssh_open`、`ssh_read`、`ssh_send`、`ssh_close`、`remote_file` 六个工具；用户接管 SSH 会话后，外部客户端收到 `user_controlled: true` / `can_send: false` 并拒绝继续写入，关闭时仅断开 AI 关联。
+
 ### 后台任务
 
 `job_start` 把一条命令作为独立子进程运行，立即返回 `job_id`。`job_output` 用 `list` 列出本会话的任务，用 `output` 读取上次之后的新输出（`from` 可显式指定偏移）；`wait=true` 或给出 `timeout_ms` 时等待任务结算（默认 30 秒、上限 10 分钟）。`job_kill` 结束进程。任务结算时宿主通知发起会话。只能读取自己启动的任务。适合构建、测试等耗时非交互命令；需要交互的程序使用 `terminal_*`。

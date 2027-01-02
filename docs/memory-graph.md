@@ -10,7 +10,7 @@
 
 ## 记忆记录与存储
 
-空间 AI 库（`spaceSchemaVersion = 10`）包含以下记忆表组：
+空间 AI 库（`spaceSchemaVersion = 11`）包含以下记忆表组：
 
 | 表名 | 作用 |
 | --- | --- |

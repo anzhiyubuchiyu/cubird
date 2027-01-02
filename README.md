@@ -61,20 +61,22 @@ Cubird 的 AGENT 由 **Pi 运行时（`notemark_pi_worker`）** 与 **Dart 宿�
 
 - **块级 Markdown 编辑器**：自研编辑内核，支持标题、列表、表格（跨格行列矩形选区与表头语义复制）、代码块高亮、数学公式、原生 Mermaid 图表、批注、大纲、查找替换、双链插入与 DOCX / PDF 导出；支持切换页面自动保存或手动保存。
 - **知识组织与全局检索**：多级知识库目录、单根笔记、按项目与标签组织的待办、链接集、双链图谱、附件引用扫描与未引用清理、回收站（软删除可按原位置恢复）；全局搜索与 `Ctrl+K` 命令面板秒达页面与内容。
-- **三栏分屏多标签工作台**：最多三栏水平/垂直嵌套分屏，支持跨栏拖拽、固定标签、关闭重开（`Ctrl+Shift+T`）、`Ctrl+Tab` 循环切换与 `Ctrl+1..9` 定位。
+- **三栏分屏多标签工作台**：最多三栏水平/垂直嵌套分屏，统一四角对称方圆形标签，支持跨栏拖拽、固定标签、关闭重开（`Ctrl+Shift+T`）、`Ctrl+Tab` 循环切换与 `Ctrl+1..9` 定位；前进/后退导航历史跳过仅切换侧栏的枢纽页，自动剔除已关闭标签并支持鼠标侧键与浏览器前后键。
 - **Windows ConPTY 真终端**：支持 PowerShell、CMD、WSL 与 SSH（密码 / 密钥 / Agent 认证，口令独立存系统安全存储），VT 屏幕模型完整支持 vim、less、Claude Code 等全屏程序；AI 控制期间支持一键「接管」或「断开 AI 关联」。
 - **本地与远程文件管理**：左侧目录树浏览与编辑本地文本/Markdown 文件；内置独立 **远程文件** 模块，支持 **SFTP / FTP / SMB** 连接管理、主机指纹信任校验、连接保活与断线自动重连、传输队列与拖拽上传。
+- **外部访问（本地 MCP 服务）**：在设置「外部访问」中按需开启仅绑定 `127.0.0.1` 的 Streamable HTTP MCP 服务（默认端口 `17321`，路径 `/mcp`），向外部 MCP 客户端暴露已开启「允许 AI 访问」的 SSH 主机与派生 SFTP（`ssh_list_hosts` / `ssh_open` / `ssh_read` / `ssh_send` / `ssh_close` / `remote_file`）；强制校验 Bearer Token（存系统安全存储）、`Host` 与 `Origin`，按只读、终端交互、文件传输三类策略独立设置允许/弹窗确认/禁止，并保留最近 200 条调用审计记录。
+- **跨设备加密同步**：在设置「同步」中支持专用同步服务端 `cubird-server`（`sync-server/cloudflare`，基于 Cloudflare Workers、Durable Objects 与 R2，支持 WebSocket 实时流式推送）以及 **S3 / WebDAV / SFTP**（手动与定时轮询）；客户端采用 PBKDF2-HMAC-SHA256 + AES-256-GCM 端到端加密信封，按空间域（知识库与笔记、待办、附件、AI 长期记忆、学习记录）与全局域（外观与字体、AI 偏好与技能、Pi 全局配置、空间列表，及默认关闭需二次确认的 AI/远程凭据域）独立开关，支持另存冲突副本、保留本地或采用远端。
 - **数据迁移与外观定制**：支持 MD / TXT / JSONL / 含附件便携 ZIP 导入导出与空间备份恢复；内置明暗主题与主题库（支持自定义主题 JSON 导入导出与自定义字体），提供系统托盘、桌面通知、单实例与数据目录锁。
 
 ## 界面预览
 
-| 工作台首页 | 记忆图谱与项目认知 |
+| 工作台首页 | AGENT 界面 |
 | :---: | :---: |
-| ![工作台首页：搜索、快捷开始、最近打开与待办概览](image/工作台首页.png) | ![记忆图谱：记忆与项目认知双视图，展示代码结构与节点关系](image/记忆图谱.png) |
-| **ConPTY 真终端** | **AGENT 界面** |
-| ![终端：基于 ConPTY 的 PowerShell 会话，可直接运行 Claude Code 等全屏 TUI](image/终端.png) | ![AGENT 界面：按工作目录分组会话，底部显示模型、推理强度与权限状态](image/agent界面.png) |
-| **主题库** | **待办与全局搜索** |
-| ![主题库：内置 Claude 与经典蓝灰主题的浅色/深色配色](image/主题库.png) | ![待办与搜索：任务列表与全局搜索浮层](image/待办与搜索.png) |
+| ![工作台首页：搜索、快捷开始、最近打开与待办概览](image/工作台首页.png) | ![AGENT 界面：按工作目录分组会话，悬浮输入舱显示模型、推理强度与权限状态](image/agent界面.png) |
+| **记忆图谱** | **项目认知** |
+| ![记忆图谱：项目记忆与模块关系视图，支持 2D / 3D / 思维导图](image/记忆图谱.png) | ![项目认知：内置 Codebase Memory 索引的文件、节点与调用关系视图](image/项目认知.png) |
+| **ConPTY 真终端** | **待办管理** |
+| ![终端：基于 ConPTY 的 PowerShell 会话，可直接运行 Claude Code 等全屏 TUI](image/终端.png) | ![待办管理：左侧任务筛选面板与新建待办页面](image/待办与搜索.png) |
 
 ## 面向开发者
 
@@ -107,6 +109,7 @@ Cubird 的 AGENT 由 **Pi 运行时（`notemark_pi_worker`）** 与 **Dart 宿�
 │  ├─ notemark_ai/               # AI 协议层：Pi 网关、工具、MCP、子代理、记忆
 │  ├─ notemark_diagnostics/      # 诊断：内存环形日志
 │  └─ notemark_pi_worker/        # Node 子进程：AGENT 运行时宿主（独立于 Dart workspace）
+├─ sync-server/cloudflare/       # 可选同步服务端：Cloudflare Workers + Durable Objects + R2
 ├─ third_party/codebase-memory/  # Codebase Memory MCP v0.12.1 发行包信息与许可说明
 ├─ docs/                         # 专题文档（工具分层与清单、记忆图谱）
 ├─ image/                        # README Logo 与界面截图
