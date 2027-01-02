@@ -7,6 +7,7 @@ import 'package:notemark_design_system/notemark_design_system.dart';
 import '../../shared/file_drop_target.dart';
 import 'remote_connection.dart';
 import 'remote_entry_table.dart';
+import 'remote_files_launch.dart';
 import 'remote_files_providers.dart';
 import 'remote_files_workspace.dart';
 
@@ -24,6 +25,8 @@ class RemoteFilesPage extends ConsumerStatefulWidget {
 
 class _RemoteFilesPageState extends ConsumerState<RemoteFilesPage>
     with WidgetsBindingObserver {
+  final GlobalKey _emptyStateAnchor = GlobalKey();
+
   /// 是否有外部文件正悬停在浏览器上：用一圈描边提示「松手即上传」。
   bool _dragging = false;
 
@@ -107,19 +110,188 @@ class _RemoteFilesPageState extends ConsumerState<RemoteFilesPage>
         ),
       );
     }
-    return NotemarkEmptyState(
-      icon: const LucideIcon('network'),
-      title: '还没有连接远程主机',
-      message:
-          '点击左侧「+」新建连接，或展开「已保存的连接」选一条已保存的连接。'
-          '连接成功后即可浏览、上传、下载与删除远端文件。',
-      action: state.connecting
-          ? const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : null,
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final bool dark = theme.brightness == Brightness.dark;
+    final Color hairline = scheme.onSurface.withValues(alpha: 0.07);
+    final List<
+      ({
+        String icon,
+        String label,
+        String hint,
+        RemoteProtocol? protocol,
+      })
+    >
+    quickItems =
+        const <
+          ({
+            String icon,
+            String label,
+            String hint,
+            RemoteProtocol? protocol,
+          })
+        >[
+          (
+            icon: 'shield-check',
+            label: 'SFTP',
+            hint: 'SSH 加密传输',
+            protocol: RemoteProtocol.sftp,
+          ),
+          (
+            icon: 'globe',
+            label: 'FTP',
+            hint: '内网明文传输',
+            protocol: RemoteProtocol.ftp,
+          ),
+          (
+            icon: 'folder-open',
+            label: 'SMB',
+            hint: 'Windows 共享',
+            protocol: RemoteProtocol.smb,
+          ),
+          (
+            icon: 'sliders-horizontal',
+            label: '连接管理',
+            hint: '编辑与导入主机',
+            protocol: null,
+          ),
+        ];
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.xxl),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: NotemarkReveal(
+            child: NotemarkLiquidGlass(
+              radius: AppRadius.lg,
+              elevation: NotemarkGlassElevation.floating,
+              blur: false,
+              intensity: 0.92,
+              padding: const EdgeInsets.all(AppSpacing.xxl),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: NotemarkLiquidGlass(
+                      radius: AppRadius.md,
+                      elevation: NotemarkGlassElevation.control,
+                      blur: false,
+                      intensity: 0.92,
+                      child: Center(
+                        child: LucideIcon(
+                          'network',
+                          size: 20,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Text(
+                    '还没有连接远程主机',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    '新建连接或直接按协议启动，\n即可浏览、上传与管理远端文件。',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      height: 1.65,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xl),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: dark ? 0.28 : 0.12,
+                          ),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                          spreadRadius: -2,
+                        ),
+                      ],
+                    ),
+                    child: FilledButton.icon(
+                      key: _emptyStateAnchor,
+                      onPressed: state.connecting
+                          ? null
+                          : () => unawaited(
+                              RemoteFilesLaunch.openTypeMenu(
+                                context,
+                                ref,
+                                anchorKey: _emptyStateAnchor,
+                              ),
+                            ),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: scheme.onSurface,
+                        foregroundColor: context.surfaces.canvas,
+                        minimumSize: const Size(0, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: state.connecting
+                          ? SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: context.surfaces.canvas,
+                              ),
+                            )
+                          : const LucideIcon('plus', size: 15),
+                      label: Text(state.connecting ? '正在连接…' : '新建连接'),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xl),
+                  Divider(height: 1, color: hairline),
+                  const SizedBox(height: AppSpacing.lg),
+                  LayoutBuilder(
+                    builder: (BuildContext context, BoxConstraints constraints) {
+                      const double gap = AppSpacing.sm;
+                      final int cols = constraints.maxWidth >= 340 ? 2 : 1;
+                      final double tileWidth =
+                          (constraints.maxWidth - gap * (cols - 1)) / cols;
+                      return Wrap(
+                        spacing: gap,
+                        runSpacing: gap,
+                        children: <Widget>[
+                          for (final item in quickItems)
+                            SizedBox(
+                              width: tileWidth,
+                              child: _QuickRemoteTile(
+                                icon: item.icon,
+                                label: item.label,
+                                hint: item.hint,
+                                onTap: state.connecting
+                                    ? null
+                                    : () => unawaited(
+                                        RemoteFilesLaunch.openDialog(
+                                          context,
+                                          ref,
+                                          initialProtocol: item.protocol,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -607,6 +779,108 @@ class _TransferQueue extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _QuickRemoteTile extends StatelessWidget {
+  const _QuickRemoteTile({
+    required this.icon,
+    required this.label,
+    required this.hint,
+    required this.onTap,
+  });
+
+  final String icon;
+  final String label;
+  final String hint;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final bool dark = theme.brightness == Brightness.dark;
+    return NotemarkInteractive(
+      enabled: onTap != null,
+      onTap: onTap,
+      builder: (BuildContext context, NotemarkInteractionState state) {
+        final double t = state.focused ? 1 : state.hover;
+        return Transform.translate(
+          offset: Offset(0, -1.0 * t),
+          child: NotemarkLiquidGlass(
+            radius: AppRadius.sm + 2,
+            elevation: t > 0.2
+                ? NotemarkGlassElevation.raised
+                : NotemarkGlassElevation.control,
+            blur: false,
+            intensity: 0.72 + t * 0.35,
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm + 2,
+            ),
+            child: Row(
+              children: <Widget>[
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: scheme.onSurface.withValues(
+                      alpha: (dark ? 0.055 : 0.045) + t * 0.03,
+                    ),
+                    borderRadius: BorderRadius.circular(AppRadius.xs),
+                  ),
+                  alignment: Alignment.center,
+                  child: LucideIcon(
+                    icon,
+                    size: 13,
+                    color: Color.lerp(
+                      scheme.onSurfaceVariant,
+                      scheme.onSurface,
+                      t,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm + 2),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        hint,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                AnimatedOpacity(
+                  opacity: t,
+                  duration: AppMotion.of(context, AppDuration.fast),
+                  child: LucideIcon(
+                    'chevron-right',
+                    size: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

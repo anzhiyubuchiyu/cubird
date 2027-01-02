@@ -277,6 +277,7 @@ class TerminalSessionsController extends Notifier<TerminalSessionsState> {
     TerminalOrigin origin = TerminalOrigin.user,
     String ownerSpaceId = '',
     String ownerConversationId = '',
+    String externalClientName = '',
     String? title,
   }) {
     final SshHostRepository repository = ref.read(sshHostRepositoryProvider);
@@ -298,6 +299,7 @@ class TerminalSessionsController extends Notifier<TerminalSessionsState> {
       origin: origin,
       ownerSpaceId: ownerSpaceId,
       ownerConversationId: ownerConversationId,
+      externalClientName: externalClientName,
       lifecycle: terminalLifecycle,
     );
     _append(
@@ -485,6 +487,9 @@ class TerminalSessionsController extends Notifier<TerminalSessionsState> {
     _publish();
     return true;
   }
+
+  /// 当前仍在列表中的全部终端会话（只读快照）。
+  List<TerminalSession> get allSessions => state.sessions;
 
   /// 按 id 取当前仍保留在列表里的会话。
   TerminalSession? sessionById(String id) {

@@ -1,0 +1,18 @@
+name = "cubird-sync-server"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[durable_objects]
+bindings = [
+  { name = "SYNC_SCOPE", class_name = "SyncSpaceDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SyncSpaceDO"]
+
+[[r2_buckets]]
+binding = "SYNC_BLOBS"
+bucket_name = "cubird-sync-blobs"
+
+# 通过 `wrangler secret put SYNC_API_TOKENS` 配置（逗号分隔多个 Token 或其 SHA-256 hex）。

@@ -5,6 +5,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import 'schema.dart';
 import 'schema_registry.dart';
+import 'schema_sync.dart';
 
 /// SQLite 连接封装。空间库、注册表库、设置库均由此打开。
 class NotemarkDatabase {
@@ -61,7 +62,22 @@ class NotemarkDatabase {
     schemaVersion: settingsSchemaVersion,
   );
 
-  static const int spaceSchemaVersion = 10;
+  static const int spaceSchemaVersion = 11;
+
+  /// 空间库完整 Schema 含同步元数据与两族同步触发器。
+  static final List<String> _fullSpaceSchema = <String>[
+    ...spaceSchema,
+    ...syncMetadataSchema,
+    ...spaceContentSyncTriggers,
+    ...spaceServiceSyncTriggers,
+  ];
+
+  /// 空间 AI 库 Schema 含同步元数据与家族 B 同步触发器。
+  static final List<String> _fullAiSpaceSchema = <String>[
+    ...aiSpaceSchema,
+    ...syncMetadataSchema,
+    ...spaceServiceSyncTriggers,
+  ];
 
   /// 已存在库的增量结构升级：版本 7 → 8 重建待办活动触发器。
   ///
@@ -128,7 +144,7 @@ class NotemarkDatabase {
   static NotemarkDatabase openSpace(String filePath) {
     return open(
       filePath,
-      schema: spaceSchema,
+      schema: _fullSpaceSchema,
       schemaVersion: spaceSchemaVersion,
     );
   }
@@ -144,7 +160,7 @@ class NotemarkDatabase {
   static NotemarkDatabase openAiSpace(String filePath) {
     return open(
       filePath,
-      schema: aiSpaceSchema,
+      schema: _fullAiSpaceSchema,
       schemaVersion: spaceSchemaVersion,
     );
   }

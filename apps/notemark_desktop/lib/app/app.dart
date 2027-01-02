@@ -8,6 +8,7 @@ import 'package:notemark_core/notemark_core.dart';
 import 'package:notemark_design_system/notemark_design_system.dart';
 
 import '../features/library/theme_library.dart';
+import '../features/remote_mcp/remote_mcp_controller.dart';
 import '../infrastructure/custom_font_service.dart';
 import '../shared/desktop_window_frame.dart';
 import 'app_root_scope.dart';
@@ -30,6 +31,8 @@ class _NotemarkAppState extends ConsumerState<NotemarkApp> {
 
   @override
   Widget build(BuildContext context) {
+    // 应用运行期间保持外部 MCP Server 生命周期与设置同步。
+    ref.watch(remoteMcpControllerProvider.notifier);
     final AsyncValue<AppSettings> settingsValue = ref.watch(
       appSettingsProvider,
     );

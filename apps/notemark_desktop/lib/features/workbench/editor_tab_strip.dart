@@ -60,7 +60,66 @@ class _WorkbenchTabStripState extends ConsumerState<WorkbenchTabStrip>
       ..addListener(_updateEdgeScroll);
     _edgeScroll = createTicker(_scrollAtEdge);
     _scrollController.addListener(_updateScrollButtons);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _updateScrollButtons());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _updateScrollButtons();
+      _ensureActiveTabVisible(animate: false);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant WorkbenchTabStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.column.activeTabId != widget.column.activeTabId ||
+        oldWidget.column.tabs.length != widget.column.tabs.length) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _ensureActiveTabVisible(),
+      );
+    }
+  }
+
+  /// 切换或新建标签后，仅在活动标签超出可视范围时滚动最小距离。
+  void _ensureActiveTabVisible({bool animate = true}) {
+    if (!mounted || !_scrollController.hasClients) return;
+    final String activeId = widget.column.activeTabId;
+    final RenderBox? viewport =
+        _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    final RenderBox? tabBox =
+        _tabKeys[activeId]?.currentContext?.findRenderObject() as RenderBox?;
+    if (viewport == null ||
+        tabBox == null ||
+        !viewport.hasSize ||
+        !tabBox.hasSize) {
+      return;
+    }
+    final Offset topLeft = viewport.globalToLocal(
+      tabBox.localToGlobal(Offset.zero),
+    );
+    final double left = topLeft.dx;
+    final double right = left + tabBox.size.width;
+    final ScrollPosition position = _scrollController.position;
+    double? target;
+    if (left < 0) {
+      target = position.pixels + left - AppSpacing.sm;
+    } else if (right > viewport.size.width) {
+      target = position.pixels + (right - viewport.size.width) + AppSpacing.sm;
+    }
+    if (target == null) return;
+    final double clamped = target.clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if ((clamped - position.pixels).abs() < 0.5) return;
+    if (!animate || AppMotion.reduced(context)) {
+      _scrollController.jumpTo(clamped);
+    } else {
+      unawaited(
+        _scrollController.animateTo(
+          clamped,
+          duration: AppMotion.of(context, AppDuration.normal),
+          curve: AppDuration.easeStandard,
+        ),
+      );
+    }
   }
 
   void _updateScrollButtons() {
@@ -93,22 +152,33 @@ class _WorkbenchTabStripState extends ConsumerState<WorkbenchTabStrip>
     );
   }
 
-  /// 标签宽度在 120–232 之间按可用空间压缩；固定标签收缩为图标宽度。
-  double _tabWidthFor(List<WorkbenchTab> tabs) {
-    if (tabs.isEmpty) return 232;
-    final int pinned = tabs.where((WorkbenchTab tab) => tab.pinned).length;
+  /// 按标题文字紧凑自适应标签宽度（120–196px）；溢出时均匀压至最低 120px，固定标签 44px。
+  double _tabWidthFor(
+    BuildContext context,
+    WorkbenchTab tab,
+    List<WorkbenchTab> tabs,
+    double availableWidth,
+  ) {
+    if (tab.pinned) return 44;
+    final int pinned = tabs.where((WorkbenchTab item) => item.pinned).length;
     final int flexible = tabs.length - pinned;
-    if (flexible <= 0) return 232;
-    final double window = MediaQuery.sizeOf(context).width;
-    final double columns = ref
-        .read(workbenchTabsProvider)
-        .columns
-        .length
-        .clamp(1, WorkbenchSession.maxColumns)
-        .toDouble();
-    final double estimated = (window - 460) / columns;
-    final double usable = estimated - pinned * 44;
-    return (usable / flexible).clamp(120, 232).toDouble();
+    final double usable = availableWidth - 64 - pinned * 44;
+    final double maxShare = flexible <= 0
+        ? 196
+        : (usable / flexible).clamp(120, 196).toDouble();
+    final TextStyle style = (Theme.of(context).textTheme.bodySmall ??
+            const TextStyle())
+        .copyWith(fontSize: AppTextSize.callout, fontWeight: FontWeight.w500);
+    final TextPainter painter = TextPainter(
+      text: TextSpan(text: tab.title, style: style),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    // 左内距(12) + 图标(13) + 图标间距(6) + 标题宽度 + 尾部槽位(22) + 右内距(6) + 余量(9)。
+    final double desired = painter.width + 68;
+    painter.dispose();
+    return desired.clamp(120, maxShare).toDouble();
   }
 
   void _updateEdgeScroll() {
@@ -232,130 +302,155 @@ class _WorkbenchTabStripState extends ConsumerState<WorkbenchTabStrip>
     final WorkbenchColumn column = widget.column;
     final List<Widget> children = <Widget>[];
     final Set<String> renderedGroups = <String>{};
-    final double tabWidth = _tabWidthFor(column.tabs);
-
-    for (int index = 0; index < column.tabs.length; index += 1) {
-      final WorkbenchTab tab = column.tabs[index];
-      final WorkbenchTabGroup? group = session.groupById(tab.groupId);
-      if (group != null) {
-        if (!renderedGroups.contains(group.id)) {
-          renderedGroups.add(group.id);
-          children.add(
-            _GroupHeader(
-              key: _groupKeys.putIfAbsent(group.id, GlobalKey.new),
-              onDrop: _acceptTab,
-              group: group,
-              count: column.tabs
-                  .where((WorkbenchTab item) => item.groupId == group.id)
-                  .length,
-            ),
-          );
-        }
-        if (group.collapsed && column.activeTabId != tab.id) {
-          continue;
-        }
-      }
-      children.add(_DropZone(onDrop: _acceptTab));
-      children.add(
-        KeyedSubtree(
-          key: _tabKeys.putIfAbsent(tab.id, GlobalKey.new),
-          child: _TabChip(
-            key: ValueKey<String>('workbench-tab-${tab.id}'),
-            onDrop: _acceptTab,
-            tab: tab,
-            index: index,
-            columnId: column.id,
-            width: tab.pinned ? 44 : tabWidth,
-            // 本栏活动标签始终可辨；只有聚焦分栏的活动标签用强高亮，
-            // 非聚焦分栏的活动标签退为弱提示，避免多栏都“看起来被选中”。
-            active: column.activeTabId == tab.id,
-            columnActive: widget.columnActive,
-            groupColor: group == null ? null : Color(group.colorValue),
-          ),
-        ),
-      );
-    }
-    children.add(_DropZone(onDrop: _acceptTab));
 
     // 单一首页标签时标签条退化为空白工具行：只保留右侧动作，不加分割线。
     final bool bareStrip =
         column.tabs.length == 1 &&
         column.tabs.single.kind == WorkbenchTabKind.dashboard;
 
+    final Color hairline = theme.colorScheme.onSurface.withValues(
+      alpha: theme.brightness == Brightness.dark ? 0.10 : 0.09,
+    );
     return Container(
       height: AppControlHeight.tabStrip,
       decoration: BoxDecoration(
-        color: context.surfaces.canvas,
-        border: bareStrip
-            ? null
-            : Border(
-                bottom: BorderSide(
-                  color: theme.colorScheme.onSurface.withValues(
-                    alpha: theme.brightness == Brightness.light ? 0.07 : 0.06,
-                  ),
-                ),
-              ),
+        color: bareStrip ? context.surfaces.canvas : context.surfaces.chrome,
+        border: bareStrip ? null : Border(bottom: BorderSide(color: hairline)),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: <Widget>[
           Expanded(
             child: bareStrip
                 ? const SizedBox.shrink()
-                : Row(
-                    children: <Widget>[
-                      _ScrollArrowSlot(
-                        visible: _canScrollBackward,
-                        child: _ScrollArrow(
-                          key: const ValueKey<String>('tab-scroll-left'),
-                          icon: 'chevron-left',
-                          tooltip: '向左滚动标签',
-                          onTap: () => _scrollBy(-220),
-                        ),
-                      ),
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onSecondaryTapDown: (TapDownDetails details) =>
-                              _showStripMenu(
-                                context,
-                                details.globalPosition,
-                                column,
-                              ),
-                          child: Listener(
-                            key: _viewportKey,
-                            onPointerSignal: _handlePointerSignal,
-                            child:
-                                NotificationListener<ScrollMetricsNotification>(
-                                  onNotification:
-                                      (ScrollMetricsNotification notification) {
-                                        WidgetsBinding.instance
-                                            .addPostFrameCallback(
-                                              (_) => _updateScrollButtons(),
-                                            );
-                                        return false;
-                                      },
-                                  child: SingleChildScrollView(
-                                    controller: _scrollController,
-                                    scrollDirection: Axis.horizontal,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: AppSpacing.sm,
-                                    ),
-                                    child: Row(children: children),
-                                  ),
+                : LayoutBuilder(
+                    builder: (BuildContext context, BoxConstraints stripBox) {
+                      children.clear();
+                      renderedGroups.clear();
+                      for (
+                        int index = 0;
+                        index < column.tabs.length;
+                        index += 1
+                      ) {
+                        final WorkbenchTab tab = column.tabs[index];
+                        final double tabWidth = _tabWidthFor(
+                          context,
+                          tab,
+                          column.tabs,
+                          stripBox.maxWidth,
+                        );
+                        final WorkbenchTabGroup? group = session.groupById(
+                          tab.groupId,
+                        );
+                        if (group != null) {
+                          if (!renderedGroups.contains(group.id)) {
+                            renderedGroups.add(group.id);
+                            children.add(
+                              _GroupHeader(
+                                key: _groupKeys.putIfAbsent(
+                                  group.id,
+                                  GlobalKey.new,
                                 ),
+                                onDrop: _acceptTab,
+                                group: group,
+                                count: column.tabs
+                                    .where(
+                                      (WorkbenchTab item) =>
+                                          item.groupId == group.id,
+                                    )
+                                    .length,
+                              ),
+                            );
+                          }
+                          if (group.collapsed && column.activeTabId != tab.id) {
+                            continue;
+                          }
+                        }
+                        children.add(_DropZone(onDrop: _acceptTab));
+                        children.add(
+                          KeyedSubtree(
+                            key: _tabKeys.putIfAbsent(tab.id, GlobalKey.new),
+                            child: _TabChip(
+                              key: ValueKey<String>('workbench-tab-${tab.id}'),
+                              onDrop: _acceptTab,
+                              tab: tab,
+                              index: index,
+                              columnId: column.id,
+                              width: tabWidth,
+                              // 本栏活动标签始终可辨；只有聚焦分栏的活动标签用强高亮，
+                              // 非聚焦分栏的活动标签退为弱提示，避免多栏都“看起来被选中”。
+                              active: column.activeTabId == tab.id,
+                              columnActive: widget.columnActive,
+                              groupColor: group == null
+                                  ? null
+                                  : Color(group.colorValue),
+                            ),
                           ),
-                        ),
-                      ),
-                      _ScrollArrowSlot(
-                        visible: _canScrollForward,
-                        child: _ScrollArrow(
-                          key: const ValueKey<String>('tab-scroll-right'),
-                          icon: 'chevron-right',
-                          tooltip: '向右滚动标签',
-                          onTap: () => _scrollBy(220),
-                        ),
-                      ),
-                    ],
+                        );
+                      }
+                      children.add(_DropZone(onDrop: _acceptTab));
+                      return Row(
+                        children: <Widget>[
+                          _ScrollArrowSlot(
+                            visible: _canScrollBackward,
+                            child: _ScrollArrow(
+                              key: const ValueKey<String>('tab-scroll-left'),
+                              icon: 'chevron-left',
+                              tooltip: '向左滚动标签',
+                              onTap: () => _scrollBy(-220),
+                            ),
+                          ),
+                          Expanded(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              onSecondaryTapDown: (TapDownDetails details) =>
+                                  _showStripMenu(
+                                    context,
+                                    details.globalPosition,
+                                    column,
+                                  ),
+                              child: Listener(
+                                key: _viewportKey,
+                                onPointerSignal: _handlePointerSignal,
+                                child:
+                                    NotificationListener<
+                                      ScrollMetricsNotification
+                                    >(
+                                      onNotification:
+                                          (
+                                            ScrollMetricsNotification
+                                            notification,
+                                          ) {
+                                            WidgetsBinding.instance
+                                                .addPostFrameCallback(
+                                                  (_) => _updateScrollButtons(),
+                                                );
+                                            return false;
+                                          },
+                                      child: SingleChildScrollView(
+                                        controller: _scrollController,
+                                        scrollDirection: Axis.horizontal,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: AppSpacing.sm + 2,
+                                        ),
+                                        child: Row(children: children),
+                                      ),
+                                    ),
+                              ),
+                            ),
+                          ),
+                          _ScrollArrowSlot(
+                            visible: _canScrollForward,
+                            child: _ScrollArrow(
+                              key: const ValueKey<String>('tab-scroll-right'),
+                              icon: 'chevron-right',
+                              tooltip: '向右滚动标签',
+                              onTap: () => _scrollBy(220),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
           ),
           const SizedBox(width: AppSpacing.xs),
@@ -661,36 +756,30 @@ class _TabDropTargetState extends ConsumerState<_TabDropTarget> {
     builder: (context, candidates, rejected) => Stack(
       children: <Widget>[
         widget.child,
-        if (candidates.isNotEmpty)
-          Positioned(
-            left: _after ? null : 0,
-            right: _after ? 0 : null,
-            top: 3,
-            bottom: 3,
-            // 落点线淡入并轻微伸缩，拖动经过时不硬切闪烁；用 AnimatedAlign
-            // 让左右落点切换时平滑滑向新侧。
-            child: IgnorePointer(
-              child: TweenAnimationBuilder<double>(
-                tween: Tween<double>(begin: 0, end: 1),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedAlign(
+              alignment: _after
+                  ? Alignment.centerRight
+                  : Alignment.centerLeft,
+              duration: AppMotion.of(context, AppDuration.fast),
+              curve: AppDuration.easeStandard,
+              child: AnimatedOpacity(
+                opacity: candidates.isNotEmpty ? 1 : 0,
                 duration: AppMotion.of(context, AppDuration.fast),
-                curve: AppDuration.easeEnter,
-                builder: (BuildContext context, double value, Widget? child) =>
-                    Align(
-                      alignment: Alignment.center,
-                      child: FractionallySizedBox(
-                        heightFactor: value,
-                        child: Container(
-                          width: 2,
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.primary,
-                            borderRadius: BorderRadius.circular(1),
-                          ),
-                        ),
-                      ),
-                    ),
+                curve: AppDuration.easeStandard,
+                child: Container(
+                  width: 2,
+                  height: AppControlHeight.tabPill - 6,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.primary,
+                    borderRadius: BorderRadius.circular(1),
+                  ),
+                ),
               ),
             ),
           ),
+        ),
       ],
     ),
   );
@@ -811,10 +900,9 @@ class _TabChip extends ConsumerWidget {
 
   void _activate(BuildContext context, WidgetRef ref) {
     ref.read(workbenchTabsProvider.notifier).activateTab(tab.id);
-    // 终端与远程文件标签激活时左侧栏跟随到各自入口；笔记、知识库、待办、
-    // 本地文件等内容标签不驱动左侧导航域。
     if (tab.kind == WorkbenchTabKind.terminal ||
-        tab.kind == WorkbenchTabKind.remoteFiles) {
+        tab.kind == WorkbenchTabKind.remoteFiles ||
+        tab.kind == WorkbenchTabKind.assistant) {
       ref
           .read(desktopNavigationSectionProvider.notifier)
           .select(DesktopDestinations.sectionFor(tab.path));
@@ -1120,26 +1208,126 @@ class _TabSurfaceState extends ConsumerState<_TabSurface> {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
     final Color? accent = widget.groupColor;
+    final Color tabAccent = accent ?? scheme.onSurface;
     final bool active = widget.active;
     final bool columnFocused = widget.columnActive;
     final bool interactive = widget.onTap != null;
-    // 纯扁平标签：没有背景块、圆角、投影或缩放。选中只靠文字与图标变主题色、
-    // 加底部一条指示线；悬停只把文字提亮一档。非聚焦分栏的活动标签取弱化
-    // 的主题色，可辨识又不与聚焦分栏抢焦点。全部取值统一由 [AppTabStyle] 给出。
+    // 四角完全对称的方圆形标签：无液态玻璃高光、无底部外撇或下划线。
     final bool focusedActive = active && columnFocused;
     final bool hovered = _hovered && interactive;
     final bool highlighted = focusedActive || hovered;
-    final Color labelColor = AppTabStyle.labelColor(
-      context,
-      active: active,
-      focused: columnFocused,
-      hovered: hovered,
-      accent: accent,
-    );
+    final Color labelColor = focusedActive
+        ? scheme.onSurface
+        : AppTabStyle.labelColor(
+            context,
+            active: active,
+            focused: columnFocused,
+            hovered: hovered,
+            accent: tabAccent,
+          );
+    final Color surfaceColor = focusedActive
+        ? NotemarkSquircleTab.activeFill(context)
+        : active
+        ? NotemarkSquircleTab.unfocusedActiveFill(context)
+        : hovered
+        ? NotemarkSquircleTab.hoverFill(context)
+        : Colors.transparent;
+    final Color? borderColor = active
+        ? (accent?.withValues(alpha: focusedActive ? 0.36 : 0.18) ??
+              NotemarkSquircleTab.activeBorder(context, focused: focusedActive))
+        : null;
     final Duration widthMotion = resizing
         ? Duration.zero
         : AppMotion.of(context, AppDuration.normal);
     final Duration colorMotion = AppMotion.of(context, AppDuration.fast);
+    final Widget tabContent = Padding(
+      padding: EdgeInsets.only(
+        left: widget.tab.pinned ? 6 : 12,
+        right: widget.tab.pinned ? 6 : 6,
+        bottom: active ? 0 : AppTabStyle.indicatorWidth,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (accent != null) ...<Widget>[
+            Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(
+                color: accent,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
+          if (widget.tab.pinned)
+            Expanded(
+              child: Tooltip(
+                message: widget.tab.title,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: <Widget>[
+                    _AnimatedTabIcon(
+                      tab: widget.tab,
+                      active: active,
+                      focused: columnFocused,
+                      accent: tabAccent,
+                      size: 13,
+                    ),
+                    if (_pinnedDot.visible)
+                      Positioned(
+                        right: 2,
+                        top: 4,
+                        child: _DirtyDot(
+                          key: ValueKey<String>(
+                            'tab-dirty-${widget.tab.id}',
+                          ),
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            )
+          else ...<Widget>[
+            _AnimatedTabIcon(
+              tab: widget.tab,
+              active: active,
+              focused: columnFocused,
+              accent: tabAccent,
+              size: 13,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: AnimatedDefaultTextStyle(
+                duration: colorMotion,
+                curve: AppDuration.easeStandard,
+                style: theme.textTheme.bodySmall!.copyWith(
+                  fontSize: AppTextSize.callout,
+                  fontWeight: focusedActive
+                      ? FontWeight.w500
+                      : FontWeight.w400,
+                  color: labelColor,
+                ),
+                child: Text(
+                  widget.tab.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            _TabTrailingSlot(
+              tabId: widget.tab.id,
+              showDot: _pinnedDot.visible,
+              hovered: _hovered,
+              highlighted: highlighted,
+              onClose: widget.onClose,
+              color: scheme.onSurface,
+            ),
+          ],
+        ],
+      ),
+    );
     return NotemarkHoverRegion(
       cursor: interactive ? SystemMouseCursors.click : MouseCursor.defer,
       onEnter: (_) => _setHovered(true),
@@ -1153,96 +1341,23 @@ class _TabSurfaceState extends ConsumerState<_TabSurface> {
             ? null
             : (TapDownDetails details) =>
                   widget.onMenu!(details.globalPosition),
-        child: AnimatedContainer(
-          duration: widthMotion,
-          curve: AppDuration.easeStandard,
-          width: widget.width,
-          height: AppControlHeight.tabPill,
-          // 只有底部一条线表达“当前标签”：没有背景色、没有圆角、没有阴影。
-          decoration: AppTabStyle.decoration(
-            context,
-            active: active,
-            focused: columnFocused,
-            accent: accent,
+        child: DecoratedBox(
+          decoration: NotemarkSquircleTab.decoration(
+            color: surfaceColor,
+            borderColor: borderColor,
           ),
-          padding: const EdgeInsets.only(left: 8, right: 2),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (accent != null) ...<Widget>[
-                Container(
-                  width: 5,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: accent,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ],
-              if (widget.tab.pinned)
-                Expanded(
-                  child: Tooltip(
-                    message: widget.tab.title,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: <Widget>[
-                        _AnimatedTabIcon(
-                          tab: widget.tab,
-                          active: active,
-                          focused: columnFocused,
-                          accent: accent,
-                          size: 13,
-                        ),
-                        if (_pinnedDot.visible)
-                          Positioned(
-                            right: 2,
-                            top: 5,
-                            child: _DirtyDot(
-                              key: ValueKey<String>(
-                                'tab-dirty-${widget.tab.id}',
-                              ),
-                              color: scheme.onSurface,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                )
-              else ...<Widget>[
-                _AnimatedTabIcon(
-                  tab: widget.tab,
-                  active: active,
-                  focused: columnFocused,
-                  accent: accent,
-                  size: 13,
-                ),
-                Expanded(
-                  child: AnimatedDefaultTextStyle(
-                    duration: colorMotion,
-                    curve: AppDuration.easeStandard,
-                    style: theme.textTheme.bodySmall!.copyWith(
-                      fontSize: AppTextSize.callout,
-                      color: labelColor,
-                    ),
-                    child: Text(
-                      widget.tab.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-                _TabTrailingSlot(
-                  tabId: widget.tab.id,
-                  showDot: _pinnedDot.visible,
-                  hovered: _hovered,
-                  highlighted: highlighted,
-                  onClose: widget.onClose,
-                  color: scheme.onSurface,
-                ),
-                const SizedBox(width: 4),
-              ],
-            ],
+          child: AnimatedContainer(
+            duration: widthMotion,
+            curve: AppDuration.easeStandard,
+            width: widget.width,
+            height: AppControlHeight.tabPill,
+            decoration: AppTabStyle.decoration(
+              context,
+              active: active,
+              focused: columnFocused,
+              accent: Colors.transparent,
+            ),
+            child: tabContent,
           ),
         ),
       ),
@@ -1406,73 +1521,82 @@ class _GroupHeader extends ConsumerWidget {
             List<dynamic> rejected,
           ) {
             final bool hovering = candidates.isNotEmpty;
-            return GestureDetector(
-              onSecondaryTapDown: (TapDownDetails details) =>
-                  _showMenu(context, ref, details.globalPosition),
-              child: AnimatedContainer(
-                duration: AppMotion.of(context, AppDuration.fast),
-                curve: AppDuration.easeStandard,
-                height: 28,
-                margin: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
-                padding: const EdgeInsets.only(left: AppSpacing.sm, right: 2),
-                decoration: BoxDecoration(
-                  color: hovering
-                      ? scheme.primary.withValues(alpha: 0.16)
-                      : color.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(AppRadius.xs),
-                  border: Border.all(
-                    color: hovering
-                        ? scheme.primary
-                        : color.withValues(alpha: 0.16),
-                    width: hovering ? 1.4 : 1,
+            return MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: () => ref
+                    .read(workbenchTabsProvider.notifier)
+                    .toggleGroupCollapsed(group.id),
+                onSecondaryTapDown: (TapDownDetails details) =>
+                    _showMenu(context, ref, details.globalPosition),
+                child: AnimatedContainer(
+                  duration: AppMotion.of(context, AppDuration.fast),
+                  curve: AppDuration.easeStandard,
+                  height: 28,
+                  margin: const EdgeInsets.symmetric(
+                    vertical: 5,
+                    horizontal: 2,
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Container(
-                      width: 5,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
-                      ),
+                  padding: const EdgeInsets.only(left: AppSpacing.sm, right: 2),
+                  decoration: BoxDecoration(
+                    color: hovering
+                        ? scheme.primary.withValues(alpha: 0.16)
+                        : color.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(AppRadius.xs),
+                    border: Border.all(
+                      color: hovering
+                          ? scheme.primary
+                          : color.withValues(alpha: 0.16),
+                      width: hovering ? 1.4 : 1,
                     ),
-                    const SizedBox(width: 5),
-                    Text(
-                      group.name,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: scheme.onSurface,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Container(
+                        width: 5,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 5),
-                    NotemarkNumeric(
-                      hovering ? '松开以加入' : '$count',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
+                      const SizedBox(width: 5),
+                      Text(
+                        group.name,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurface,
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: group.collapsed ? '展开分组' : '折叠分组',
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 20,
-                        minHeight: 20,
+                      const SizedBox(width: 5),
+                      NotemarkNumeric(
+                        hovering ? '松开以加入' : '$count',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
-                      iconSize: 13,
-                      onPressed: () => ref
-                          .read(workbenchTabsProvider.notifier)
-                          .toggleGroupCollapsed(group.id),
-                      // 折叠箭头方向由展开状态驱动，旋转过渡统一走设计系统。
-                      icon: NotemarkChevron(
-                        expanded: !group.collapsed,
-                        size: 13,
-                        color: scheme.onSurfaceVariant,
+                      IconButton(
+                        tooltip: group.collapsed ? '展开分组' : '折叠分组',
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 20,
+                          minHeight: 20,
+                        ),
+                        iconSize: 13,
+                        onPressed: () => ref
+                            .read(workbenchTabsProvider.notifier)
+                            .toggleGroupCollapsed(group.id),
+                        // 折叠箭头方向由展开状态驱动，旋转过渡统一走设计系统。
+                        icon: NotemarkChevron(
+                          expanded: !group.collapsed,
+                          size: 13,
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             );
@@ -1595,7 +1719,7 @@ Future<String?> _promptName(
 }
 
 void _showMessage(BuildContext context, String message) {
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  NotemarkToast.show(context, message, tone: NotemarkTone.warning);
 }
 
 String _locationOf(Uri uri) {
@@ -1616,10 +1740,10 @@ class _ScrollArrowSlot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (AppMotion.reduced(context)) {
-      return SizedBox(width: 22, child: visible ? child : null);
+      return SizedBox(width: 24, child: visible ? child : null);
     }
     return SizedBox(
-      width: 22,
+      width: 24,
       child: AnimatedSwitcher(
         duration: AppMotion.of(context, AppDuration.fast),
         reverseDuration: AppMotion.of(

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dartssh2/dartssh2.dart';
 import 'package:notemark_core/notemark_core.dart';
 import 'package:path/path.dart' as p;
 
@@ -150,6 +151,9 @@ abstract interface class SshHostRepository {
   /// 建连前创建信任记录目录，保证 ssh 能把指纹写进去。
   Future<void> ensureKnownHostsDirectory();
 
+  /// 主机是否已在 `known_hosts` 中保存且匹配当前地址与端口。
+  Future<bool> isHostTrusted(SshHost host);
+
   Future<void> clearKnownHost(String id);
 
   Future<String> exportHosts();
@@ -191,6 +195,26 @@ class FileSshHostRepository implements SshHostRepository {
   @override
   Future<void> ensureKnownHostsDirectory() async {
     await _knownHostsDirectory.create(recursive: true);
+  }
+
+  @override
+  Future<bool> isHostTrusted(SshHost host) async {
+    try {
+      final File file = File(knownHostsPath(host.id));
+      if (!await file.exists()) {
+        return false;
+      }
+      final SSHKnownHosts trust = SSHKnownHosts.parse(
+        await file.readAsString(encoding: utf8),
+      );
+      return trust.entries.any(
+        (SSHKnownHostsEntry entry) =>
+            entry.marker == null &&
+            entry.matches(host.host.trim(), port: host.port),
+      );
+    } catch (_) {
+      return false;
+    }
   }
 
   @override

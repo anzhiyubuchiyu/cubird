@@ -1,4 +1,6 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +8,7 @@ import 'package:notemark_application/notemark_application.dart';
 import 'package:notemark_core/notemark_core.dart';
 import 'package:notemark_design_system/notemark_design_system.dart';
 
+import 'package:notemark_desktop/features/workbench/workbench_controller.dart';
 import 'package:notemark_desktop/shared/desktop_window_frame.dart';
 
 void main() {
@@ -115,6 +118,67 @@ void main() {
     await tester.tap(find.byTooltip('后退'));
     await tester.pumpAndSettle();
     router.go(AppRoutes.settings);
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(_windowButton('前进')).onPressed, isNull);
+  });
+
+  testWidgets('已关闭标签与枢纽路由不出现在前进后退历史中，支持侧键与硬件导航键', (
+    WidgetTester tester,
+  ) async {
+    final GoRouter router = await _pumpFrame(tester);
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(DesktopWindowFrame)),
+    );
+    final WorkbenchTabsController tabs = container.read(
+      workbenchTabsProvider.notifier,
+    );
+
+    tabs.openPath(AppRoutes.search);
+    router.go(AppRoutes.search);
+    await tester.pumpAndSettle();
+    // 枢纽路由不写入历史栈。
+    router.go(AppRoutes.documents);
+    await tester.pumpAndSettle();
+    tabs.openPath(AppRoutes.settings);
+    router.go(AppRoutes.settings);
+    await tester.pumpAndSettle();
+
+    // 关闭中间的搜索标签后，后退应直接跳过 /search 回到首页。
+    final WorkbenchTab searchTab = container
+        .read(workbenchTabsProvider)
+        .columns
+        .single
+        .tabs
+        .firstWhere((WorkbenchTab t) => t.path == AppRoutes.search);
+    tabs.closeTab(searchTab.id);
+    await tester.pumpAndSettle();
+
+    // 鼠标后退侧键。
+    final TestGesture mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+      buttons: kBackMouseButton,
+    );
+    await mouse.down(const Offset(200, 200));
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(router.routeInformationProvider.value.uri.path, AppRoutes.dashboard);
+
+    // 硬件前进键。
+    await tester.sendKeyEvent(LogicalKeyboardKey.browserForward);
+    await tester.pumpAndSettle();
+    expect(router.routeInformationProvider.value.uri.path, AppRoutes.settings);
+
+    // 后退到首页后再关闭 settings，前进按钮应立刻禁用。
+    await tester.tap(find.byTooltip('后退'));
+    await tester.pumpAndSettle();
+    expect(router.routeInformationProvider.value.uri.path, AppRoutes.dashboard);
+    final WorkbenchTab settingsTab = container
+        .read(workbenchTabsProvider)
+        .columns
+        .single
+        .tabs
+        .firstWhere((WorkbenchTab t) => t.path == AppRoutes.settings);
+    tabs.closeTab(settingsTab.id);
     await tester.pumpAndSettle();
     expect(tester.widget<IconButton>(_windowButton('前进')).onPressed, isNull);
   });

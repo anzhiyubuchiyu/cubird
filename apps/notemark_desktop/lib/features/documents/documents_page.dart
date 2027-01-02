@@ -1236,6 +1236,96 @@ class _CompactEntryTileState extends State<_CompactEntryTile> {
     final ThemeData theme = Theme.of(context);
     final ColorScheme colors = theme.colorScheme;
     final bool isFolder = widget.entity.kind == ContentKind.folder;
+    final Widget rowContent = Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.sm,
+        AppSpacing.sm,
+        AppSpacing.xs,
+        AppSpacing.sm,
+      ),
+      child: Row(
+        children: <Widget>[
+          IconTheme(
+            data: IconThemeData(
+              size: 15,
+              color: widget.selected
+                  ? colors.onSurface
+                  : colors.onSurfaceVariant,
+            ),
+            child: widget.icon,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  widget.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: widget.selected
+                        ? colors.onSurface
+                        : colors.onSurfaceVariant,
+                    fontWeight: widget.selected
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  widget.subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: PaneChrome.mono(theme).copyWith(
+                    color: colors.onSurfaceVariant.withValues(alpha: 0.85),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            width: 26,
+            height: 26,
+            child: PopupMenuButton<String>(
+              tooltip: isFolder
+                  ? '文件夹操作'
+                  : widget.entity.kind == ContentKind.note
+                  ? '笔记操作'
+                  : '文档操作',
+              padding: EdgeInsets.zero,
+              iconSize: 14,
+              onSelected: widget.onMenu,
+              itemBuilder: (_) => <PopupMenuEntry<String>>[
+                const PopupMenuItem<String>(
+                  value: 'rename',
+                  child: Text('重命名'),
+                ),
+                if (!isFolder &&
+                    widget.entity.kind !=
+                        ContentKind.note) ...<PopupMenuEntry<String>>[
+                  const PopupMenuDivider(),
+                  const PopupMenuItem<String>(
+                    value: 'move',
+                    child: Text('移动到文件夹'),
+                  ),
+                ],
+                const PopupMenuItem<String>(
+                  value: 'delete',
+                  child: Text('删除'),
+                ),
+              ],
+              icon: LucideIcon(
+                'more-horizontal',
+                size: 14,
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
     return NotemarkHoverRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovering = true),
@@ -1245,121 +1335,30 @@ class _CompactEntryTileState extends State<_CompactEntryTile> {
         child: InkWell(
           onTap: widget.onTap,
           hoverColor: Colors.transparent,
-          child: AnimatedContainer(
-            duration: AppMotion.of(context, AppDuration.fast),
-            curve: AppDuration.easeStandard,
-            margin: const EdgeInsets.symmetric(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
               horizontal: AppSpacing.sm,
-              vertical: 1,
+              vertical: 2,
             ),
-            decoration: BoxDecoration(
-              color: widget.selected
-                  ? AppSelectionStyle.rowBackground(context)
-                  : (_hovering
-                        ? AppSelectionStyle.hoverBackground(context)
-                        : Colors.transparent),
-              borderRadius: BorderRadius.circular(AppRadius.xs),
-              border: Border(
-                left: BorderSide(
-                  color: widget.selected
-                      ? AppSelectionStyle.indicator(context)
-                      : Colors.transparent,
-                  width: 2,
-                ),
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.sm,
-                AppSpacing.sm,
-                AppSpacing.xs,
-                AppSpacing.sm,
-              ),
-              child: Row(
-                children: <Widget>[
-                  IconTheme(
-                    data: IconThemeData(
-                      size: 15,
-                      color: widget.selected
-                          ? colors.primary
-                          : colors.onSurfaceVariant,
+            child: widget.selected
+                ? NotemarkLiquidGlass(
+                    radius: AppRadius.md,
+                    elevation: NotemarkGlassElevation.row,
+                    intensity: _hovering ? 1.08 : 0.96,
+                    blur: false,
+                    child: rowContent,
+                  )
+                : AnimatedContainer(
+                    duration: AppMotion.of(context, AppDuration.fast),
+                    curve: AppDuration.easeStandard,
+                    decoration: BoxDecoration(
+                      color: _hovering
+                          ? AppSelectionStyle.hoverBackground(context)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(AppRadius.md),
                     ),
-                    child: widget.icon,
+                    child: rowContent,
                   ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          widget.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: widget.selected
-                                ? colors.primary
-                                : colors.onSurface,
-                            fontWeight: widget.selected
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          widget.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: PaneChrome.mono(theme).copyWith(
-                            color: colors.onSurfaceVariant.withValues(
-                              alpha: 0.85,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(
-                    width: 26,
-                    height: 26,
-                    child: PopupMenuButton<String>(
-                      tooltip: isFolder
-                          ? '文件夹操作'
-                          : widget.entity.kind == ContentKind.note
-                          ? '笔记操作'
-                          : '文档操作',
-                      padding: EdgeInsets.zero,
-                      iconSize: 14,
-                      onSelected: widget.onMenu,
-                      itemBuilder: (_) => <PopupMenuEntry<String>>[
-                        const PopupMenuItem<String>(
-                          value: 'rename',
-                          child: Text('重命名'),
-                        ),
-                        if (!isFolder &&
-                            widget.entity.kind !=
-                                ContentKind.note) ...<PopupMenuEntry<String>>[
-                          const PopupMenuDivider(),
-                          const PopupMenuItem<String>(
-                            value: 'move',
-                            child: Text('移动到文件夹'),
-                          ),
-                        ],
-                        const PopupMenuItem<String>(
-                          value: 'delete',
-                          child: Text('删除'),
-                        ),
-                      ],
-                      icon: LucideIcon(
-                        'more-horizontal',
-                        size: 14,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ),
         ),
       ),

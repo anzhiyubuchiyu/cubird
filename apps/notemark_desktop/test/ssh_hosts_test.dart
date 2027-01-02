@@ -138,6 +138,47 @@ void main() {
     expect(parent.existsSync(), isTrue);
   });
 
+  test('指纹已核验：只认与当前地址和端口完全匹配的普通 known_hosts 记录', () async {
+    final SshHost target = host();
+    expect(
+      await repository.isHostTrusted(target),
+      isFalse,
+      reason: '没有 known_hosts 文件时视为未核验',
+    );
+    await repository.ensureKnownHostsDirectory();
+    final File trust = File(repository.knownHostsPath('host-1'));
+
+    trust.writeAsStringSync('${_knownHostsLine('47.116.75.103')}\n');
+    expect(await repository.isHostTrusted(target), isTrue);
+    expect(
+      await repository.isHostTrusted(target.copyWith(host: '10.0.0.2')),
+      isFalse,
+    );
+    expect(
+      await repository.isHostTrusted(target.copyWith(port: 2222)),
+      isFalse,
+      reason: '22 端口的记录不应放行其他端口',
+    );
+
+    trust.writeAsStringSync('${_knownHostsLine('[47.116.75.103]:2222')}\n');
+    expect(await repository.isHostTrusted(target.copyWith(port: 2222)), isTrue);
+    expect(await repository.isHostTrusted(target), isFalse);
+
+    for (final String marker in <String>['@revoked', '@cert-authority']) {
+      trust.writeAsStringSync(
+        '${_knownHostsLine('47.116.75.103', marker: marker)}\n',
+      );
+      expect(
+        await repository.isHostTrusted(target),
+        isFalse,
+        reason: '$marker 记录不算已核验指纹',
+      );
+    }
+
+    trust.writeAsStringSync('garbage\n');
+    expect(await repository.isHostTrusted(target), isFalse);
+  });
+
   test('OpenSSH 启动参数指向应用自己的信任记录', () {
     final TerminalLaunchSpec spec = SshLauncher.buildSpec(
       host(),
@@ -203,6 +244,24 @@ void main() {
     );
     expect(noKeySpec.arguments, isNot(contains('-i')));
   });
+}
+
+/// 构造一行语法合法的 known_hosts 记录（ed25519 公钥内容为测试占位字节）。
+String _knownHostsLine(String pattern, {String? marker}) {
+  List<int> u32(int value) => <int>[
+    (value >> 24) & 0xff,
+    (value >> 16) & 0xff,
+    (value >> 8) & 0xff,
+    value & 0xff,
+  ];
+  final List<int> blob = <int>[
+    ...u32(11),
+    ...utf8.encode('ssh-ed25519'),
+    ...u32(32),
+    ...List<int>.filled(32, 7),
+  ];
+  final String prefix = marker == null ? '' : '$marker ';
+  return '$prefix$pattern ssh-ed25519 ${base64.encode(blob)}';
 }
 
 class _MemorySecureStorage implements SecureStoragePort {

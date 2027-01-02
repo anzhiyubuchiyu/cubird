@@ -97,20 +97,11 @@ class SidebarHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final ColorScheme colors = theme.colorScheme;
     return Padding(
       padding: PaneChrome.headerPadding,
       child: Row(
         children: <Widget>[
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(
-              color: colors.primary,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
+          const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Text.rich(
               TextSpan(
@@ -199,25 +190,14 @@ class _SidebarSearchFieldState extends State<SidebarSearchField> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme colors = theme.colorScheme;
-    final double fill = _focused ? 0.065 : (_hovering ? 0.055 : 0.035);
     return NotemarkHoverRegion(
       cursor: SystemMouseCursors.text,
       onEnter: (_) => setState(() => _hovering = true),
       onExit: (_) => setState(() => _hovering = false),
-      child: AnimatedContainer(
-        duration: AppMotion.of(context, AppDuration.fast),
-        curve: AppDuration.easeStandard,
+      child: NotemarkGlassTrough(
         height: AppControlHeight.listSearch,
-        decoration: BoxDecoration(
-          color: colors.onSurface.withValues(alpha: fill),
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-          border: Border.all(
-            color: _focused
-                ? colors.primary.withValues(alpha: 0.55)
-                : Colors.transparent,
-            width: 1,
-          ),
-        ),
+        radius: AppRadius.sm + 1,
+        focused: _focused || _hovering,
         child: Center(
           child: TextField(
             key: widget.fieldKey,
@@ -304,9 +284,7 @@ class SidebarActionButton extends StatelessWidget {
   }
 }
 
-/// 侧边栏分段控件：等宽文字标签 + 计数，选中项以品牌色墨条标出。
-///
-/// 不用胶囊底色块，选中与未选中的差别只由文字颜色与左侧细线表达。
+/// 侧边栏分段控件：凹陷玻璃槽 + 滑动式 3D 液态玻璃选中滑块。
 class SidebarSegments<T> extends StatelessWidget {
   const SidebarSegments({
     super.key,
@@ -327,21 +305,56 @@ class SidebarSegments<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme colors = theme.colorScheme;
-    return Row(
-      children: <Widget>[
-        for (final T option in options)
-          Expanded(
-            child: _SidebarSegment<T>(
-              option: option,
-              selected: option == selected,
-              label: labelOf(option),
-              count: countOf(option),
-              onTap: () => onSelected(option),
-              theme: theme,
-              colors: colors,
-            ),
-          ),
-      ],
+    final int selectedIndex = options.indexOf(selected).clamp(0, options.length - 1);
+    final int count = options.length;
+    return NotemarkGlassTrough(
+      height: 32,
+      radius: AppRadius.sm + 2,
+      padding: const EdgeInsets.all(2.5),
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double segmentWidth =
+              count > 0 ? constraints.maxWidth / count : 0;
+          return Stack(
+            children: <Widget>[
+              if (count > 0)
+                AnimatedPositioned(
+                  duration: AppMotion.of(context, AppDuration.normal),
+                  curve: AppDuration.easeStandard,
+                  left: segmentWidth * selectedIndex,
+                  top: 0,
+                  bottom: 0,
+                  width: segmentWidth,
+                  child: const IgnorePointer(
+                    child: NotemarkLiquidGlass(
+                      radius: AppRadius.sm,
+                      elevation: NotemarkGlassElevation.row,
+                      intensity: 0.96,
+                      blur: false,
+                      child: SizedBox.expand(),
+                    ),
+                  ),
+                ),
+              Row(
+                children: <Widget>[
+                  for (final T option in options)
+                    Expanded(
+                      child: _SidebarSegment<T>(
+                        option: option,
+                        selected: option == selected,
+                        label: labelOf(option),
+                        count: countOf(option),
+                        onTap: () => onSelected(option),
+                        theme: theme,
+                        colors: colors,
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
@@ -375,33 +388,26 @@ class _SidebarSegment<T> extends StatelessWidget {
         cursor: SystemMouseCursors.click,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(AppRadius.xs),
+          borderRadius: BorderRadius.circular(AppRadius.sm),
           hoverColor: Colors.transparent,
           splashColor: Colors.transparent,
           highlightColor: Colors.transparent,
           focusColor: Colors.transparent,
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs + 2),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: selected ? colors.primary : Colors.transparent,
-                  width: 2,
-                ),
-              ),
-            ),
+          child: Center(
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: selected
-                        ? colors.onSurface
-                        : colors.onSurfaceVariant,
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                      color: selected
+                          ? colors.onSurface
+                          : colors.onSurfaceVariant,
+                    ),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.xs),
@@ -409,7 +415,9 @@ class _SidebarSegment<T> extends StatelessWidget {
                   count,
                   maxLines: 1,
                   style: PaneChrome.mono(theme).copyWith(
-                    color: selected ? colors.primary : colors.onSurfaceVariant,
+                    color: selected
+                        ? colors.onSurface.withValues(alpha: 0.78)
+                        : colors.onSurfaceVariant,
                   ),
                 ),
               ],

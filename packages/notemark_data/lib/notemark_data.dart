@@ -10,6 +10,16 @@ export 'src/transfer/local_data_transfer.dart';
 
 export 'src/database/schema.dart';
 export 'src/database/schema_registry.dart';
+export 'src/database/schema_sync.dart';
+export 'src/sync/hlc.dart';
+export 'src/sync/sync_applier.dart';
+export 'src/sync/sync_codec.dart';
+export 'src/sync/sync_coordinator.dart';
+export 'src/sync/sync_crypto.dart';
+export 'src/sync/sync_engine.dart';
+export 'src/sync/sync_merger.dart';
+export 'src/sync/sync_profile_repository.dart';
+export 'src/sync/sync_state_store.dart';
 export 'src/repository/sqlite_auxiliary_repositories.dart';
 export 'src/repository/sqlite_content_repository.dart';
 export 'src/repository/sqlite_search_repository.dart';

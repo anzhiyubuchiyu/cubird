@@ -354,11 +354,15 @@ class _TerminalViewState extends State<TerminalView>
     final double distance =
         _scroll.position.maxScrollExtent - _scroll.position.pixels;
     // 距离底部不到一行时继续跟随输出，用户主动上翻后停止跟随。
+    final bool wasFollowing = _following;
     _following = distance <= _rowHeight * 1.5;
     final row = math.max(0, (_scrollOffset / _rowHeight).floor());
     _topLine = _following
         ? null
         : (line: _screen.lineAt(row), inset: _scrollOffset - row * _rowHeight);
+    if (wasFollowing != _following && mounted) {
+      setState(() {});
+    }
   }
 
   void _jumpToBottom() {
@@ -854,7 +858,12 @@ class _TerminalViewState extends State<TerminalView>
     );
   }
 
-  Widget _buildOverlay(Size size, _GlyphCache cache, Color highlight) {
+  Widget _buildOverlay(
+    Size size,
+    _GlyphCache cache,
+    Color highlight,
+    Color selectionColor,
+  ) {
     _Preedit? layout;
     if (_interactive && _focused) {
       final historyHeight = _screen.scrollbackLength * _rowHeight;
@@ -905,6 +914,7 @@ class _TerminalViewState extends State<TerminalView>
           ime: _composing == null ? null : layout,
           style: style,
           highlight: highlight,
+          selectionColor: selectionColor,
         ),
       ),
     );
@@ -943,6 +953,15 @@ class _TerminalViewState extends State<TerminalView>
       _glyphs = _GlyphCache(mono, scaler, palette);
     }
     final cache = _glyphs!;
+    final Color selectionColor =
+        theme.textSelectionTheme.selectionColor ??
+        theme.colorScheme.primary.withValues(
+          alpha: theme.brightness == Brightness.dark ? 0.25 : 0.22,
+        );
+    final bool dark = theme.brightness == Brightness.dark;
+    final Color focusEdgeColor = _focused
+        ? theme.colorScheme.onSurface.withValues(alpha: dark ? 0.14 : 0.1)
+        : Colors.transparent;
     final surface = TerminalImeClient(
       key: _imeKey,
       focusNode: _imeFocus,
@@ -952,80 +971,116 @@ class _TerminalViewState extends State<TerminalView>
       onComposing: _onComposing,
       child: ColoredBox(
         color: palette.defaultBackground,
-        child: Padding(
-          padding: const EdgeInsets.all(_padding),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final size = Size(
-                constraints.hasBoundedWidth ? constraints.maxWidth : 800,
-                constraints.hasBoundedHeight ? constraints.maxHeight : 400,
-              );
-              _scheduleResize(
-                (size.width / _cellWidth).floor().clamp(20, 400),
-                (size.height / _rowHeight).floor().clamp(5, 200),
-              );
-              // 显式滚动条放在选区监听之外：指针落在滚动条轨道或拇指上时，
-              // 它的前景绘制会先吃掉命中测试，下层负责终端选区的 Listener
-              // 收不到按下与拖动事件，拖滚动条就不会顺带拖出选区。传入同一个
-              // 控制器同时关掉桌面端自动滚动条，每个方向只提供一条。
-              return _scrollableGrid(
-                width: size.width,
-                child: MouseRegion(
-                  key: _surfaceKey,
-                  cursor: _hovered != null
-                      ? SystemMouseCursors.click
-                      : SystemMouseCursors.text,
-                  onExit: (_) {
-                    if (_hovered != null) setState(() => _hovered = null);
-                  },
-                  child: Listener(
-                    behavior: HitTestBehavior.opaque,
-                    onPointerDown: _onDown,
-                    onPointerMove: _onMove,
-                    onPointerUp: _onUp,
-                    onPointerCancel: _onUp,
-                    onPointerHover: _onHover,
-                    onPointerSignal: _onWheel,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        IgnorePointer(
-                          ignoring: _tracksMouse,
-                          child: ListView.builder(
-                            controller: _scroll,
-                            padding: EdgeInsets.zero,
-                            itemExtent: _rowHeight,
-                            itemCount: _visibleLineCount(size.height),
-                            itemBuilder: (context, index) {
-                              final line = _screen.lineAt(index);
-                              return Semantics(
-                                label: line.text,
-                                child: CustomPaint(
-                                  painter: _RowPainter(line, cache, _hovered),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        IgnorePointer(
-                          child: RepaintBoundary(
-                            child: AnimatedBuilder(
-                              animation: _overlayAnimation,
-                              builder: (context, _) => _buildOverlay(
-                                size,
-                                cache,
-                                theme.colorScheme.primary,
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.all(_padding),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final size = Size(
+                    constraints.hasBoundedWidth ? constraints.maxWidth : 800,
+                    constraints.hasBoundedHeight ? constraints.maxHeight : 400,
+                  );
+                  _scheduleResize(
+                    (size.width / _cellWidth).floor().clamp(20, 400),
+                    (size.height / _rowHeight).floor().clamp(5, 200),
+                  );
+                  // 显式滚动条放在选区监听之外：指针落在滚动条轨道或拇指上时，
+                  // 它的前景绘制会先吃掉命中测试，下层负责终端选区的 Listener
+                  // 收不到按下与拖动事件，拖滚动条就不会顺带拖出选区。传入同一个
+                  // 控制器同时关掉桌面端自动滚动条，每个方向只提供一条。
+                  return _scrollableGrid(
+                    width: size.width,
+                    child: MouseRegion(
+                      key: _surfaceKey,
+                      cursor: _hovered != null
+                          ? SystemMouseCursors.click
+                          : SystemMouseCursors.text,
+                      onExit: (_) {
+                        if (_hovered != null) setState(() => _hovered = null);
+                      },
+                      child: Listener(
+                        behavior: HitTestBehavior.opaque,
+                        onPointerDown: _onDown,
+                        onPointerMove: _onMove,
+                        onPointerUp: _onUp,
+                        onPointerCancel: _onUp,
+                        onPointerHover: _onHover,
+                        onPointerSignal: _onWheel,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            IgnorePointer(
+                              ignoring: _tracksMouse,
+                              child: ListView.builder(
+                                controller: _scroll,
+                                padding: EdgeInsets.zero,
+                                itemExtent: _rowHeight,
+                                itemCount: _visibleLineCount(size.height),
+                                itemBuilder: (context, index) {
+                                  final line = _screen.lineAt(index);
+                                  return Semantics(
+                                    label: line.text,
+                                    child: CustomPaint(
+                                      painter: _RowPainter(
+                                        line,
+                                        cache,
+                                        _hovered,
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
                             ),
-                          ),
+                            IgnorePointer(
+                              child: RepaintBoundary(
+                                child: AnimatedBuilder(
+                                  animation: _overlayAnimation,
+                                  builder: (context, _) => _buildOverlay(
+                                    size,
+                                    cache,
+                                    theme.colorScheme.primary,
+                                    selectionColor,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                  );
+                },
+              ),
+            ),
+            // 聚焦时顶部显示一条极细中性指示线，不改变内容尺寸。
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: 1,
+              child: IgnorePointer(
+                child: AnimatedContainer(
+                  duration: AppMotion.of(context, AppDuration.fast),
+                  curve: AppDuration.easeStandard,
+                  color: focusEdgeColor,
                 ),
-              );
-            },
-          ),
+              ),
+            ),
+            // 历史回滚时浮出毛玻璃「回到底部」操作。
+            if (!_following)
+              Positioned(
+                right: AppScrollbar.floatingInset + 4,
+                bottom: 10,
+                child: _ScrollToBottomPill(
+                  onTap: () {
+                    setState(() => _following = true);
+                    _jumpToBottom();
+                  },
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -1033,6 +1088,56 @@ class _TerminalViewState extends State<TerminalView>
       selectedText: () => _focused ? _selectionText() : null,
       changes: _imeFocus,
       child: surface,
+    );
+  }
+}
+
+/// 终端上翻查看历史时的毛玻璃回底浮钮。
+class _ScrollToBottomPill extends StatelessWidget {
+  const _ScrollToBottomPill({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    return NotemarkLiquidGlass(
+      radius: AppRadius.pill,
+      elevation: NotemarkGlassElevation.raised,
+      blur: true,
+      blurSigma: 20,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.xs + 1,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                LucideIcon(
+                  'arrow-down',
+                  size: 12,
+                  color: scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                Text(
+                  '回到底部',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurface,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

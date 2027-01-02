@@ -898,24 +898,43 @@ void main() {
           children: <Widget>[
             Container(
               height: 42,
-              color: const Color(0xFF0F1111),
+              decoration: const BoxDecoration(
+                color: AppPalette.darkChrome,
+                border: Border(bottom: BorderSide(color: AppPalette.darkLine)),
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: <Widget>[
-                  const LucideIcon('terminal', size: 16),
+                  const LucideIcon(
+                    'terminal',
+                    size: 14,
+                    color: AppPalette.darkInkSecondary,
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     session.title,
                     style: const TextStyle(
-                      color: Color(0xFFE8EBEC),
+                      color: AppPalette.darkInk,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   const Spacer(),
-                  NotemarkPill(
-                    label: '运行中',
-                    tone: AppPalette.darkSuccess,
-                    toned: true,
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      NotemarkStatusDot(
+                        color: AppPalette.darkSuccess,
+                        size: 6,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        '运行中',
+                        style: TextStyle(
+                          color: AppPalette.darkInkSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1716,6 +1735,10 @@ class _FakeSshHostRepository implements SshHostRepository {
 
   @override
   Future<void> ensureKnownHostsDirectory() async {}
+
+  @override
+  Future<bool> isHostTrusted(SshHost host) async =>
+      !clearedTrust.contains(host.id);
 
   @override
   Future<void> clearKnownHost(String id) async => clearedTrust.add(id);

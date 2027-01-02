@@ -470,7 +470,7 @@ abstract final class NotemarkTheme {
         ),
       ),
 
-      // ── 卡片：靠表面明度差立住层级，浅色仅留极弱收边 ────────────────────
+      // ── 卡片：靠表面明度差立住层级，外框用极弱中性收边 ────────────────────
       cardTheme: CardThemeData(
         elevation: 0,
         margin: EdgeInsets.zero,
@@ -484,7 +484,7 @@ abstract final class NotemarkTheme {
           side: BorderSide(
             color: isLight
                 ? scheme.onSurface.withValues(alpha: 0.06)
-                : Colors.transparent,
+                : scheme.outlineVariant,
           ),
         ),
       ),
@@ -494,12 +494,17 @@ abstract final class NotemarkTheme {
         backgroundColor: scheme.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
         elevation: 7,
-        shadowColor: scheme.shadow.withValues(alpha: isLight ? 0.2 : 0.5),
-        barrierColor: scheme.scrim.withValues(alpha: isLight ? 0.28 : 0.55),
+        shadowColor: scheme.shadow.withValues(alpha: isLight ? 0.2 : 0.55),
+        barrierColor: scheme.scrim.withValues(alpha: isLight ? 0.28 : 0.6),
         insetPadding: const EdgeInsets.all(AppSpacing.xxl),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
             profile?.number('radii', 'panel', AppRadius.xl) ?? AppRadius.xl,
+          ),
+          side: BorderSide(
+            color: isLight
+                ? scheme.onSurface.withValues(alpha: 0.07)
+                : scheme.outlineVariant,
           ),
         ),
         titleTextStyle: themed.headlineSmall,
@@ -512,12 +517,12 @@ abstract final class NotemarkTheme {
         ),
       ),
       // 表面令牌供自定义组件按亮度取用。
-      // ── 菜单：带阴影的浮层 ──────────────────────────────────────────
+      // ── 菜单：带细边与阴影的浮层 ────────────────────────────────────
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
         elevation: 6,
-        shadowColor: isLight ? const Color(0x33000000) : Colors.black,
+        shadowColor: isLight ? const Color(0x33000000) : scheme.shadow,
         textStyle: TextStyle(
           fontFamily: resolvedFont,
           fontFamilyFallback: bodyFallback,
@@ -529,17 +534,25 @@ abstract final class NotemarkTheme {
           borderRadius: BorderRadius.circular(
             profile?.number('radii', 'control', AppRadius.md) ?? AppRadius.md,
           ),
+          side: BorderSide(
+            color: isLight
+                ? scheme.onSurface.withValues(alpha: 0.07)
+                : scheme.outlineVariant,
+          ),
         ),
       ),
 
-      // ── 提示：深底浅字，小圆角 ──────────────────────────────────────
+      // ── 提示：深色模式融入深邃外框底，浅色保持反色高对比 ──────────────
       tooltipTheme: TooltipThemeData(
         waitDuration: const Duration(milliseconds: 420),
         decoration: BoxDecoration(
-          color: scheme.inverseSurface.withValues(alpha: 0.96),
+          color: isLight
+              ? scheme.inverseSurface.withValues(alpha: 0.96)
+              : scheme.surfaceContainerHighest.withValues(alpha: 0.96),
           borderRadius: BorderRadius.circular(
             profile?.number('radii', 'compact', AppRadius.xs) ?? AppRadius.xs,
           ),
+          border: isLight ? null : Border.all(color: scheme.outlineVariant),
           boxShadow: isLight ? AppElevation.popover : null,
         ),
         padding: const EdgeInsets.symmetric(
@@ -551,7 +564,7 @@ abstract final class NotemarkTheme {
           fontFamilyFallback: bodyFallback,
           fontSize: AppTextSize.footnote,
           height: 1.35,
-          color: scheme.onInverseSurface,
+          color: isLight ? scheme.onInverseSurface : scheme.onSurface,
         ),
       ),
 
@@ -780,6 +793,13 @@ abstract final class NotemarkTheme {
             Colors.transparent,
           ),
           elevation: const WidgetStatePropertyAll<double>(8),
+          side: WidgetStatePropertyAll<BorderSide>(
+            BorderSide(
+              color: isLight
+                  ? scheme.onSurface.withValues(alpha: 0.07)
+                  : scheme.outlineVariant,
+            ),
+          ),
           shape: WidgetStatePropertyAll<OutlinedBorder>(
             RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(

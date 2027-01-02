@@ -11,6 +11,7 @@ import 'package:notemark_design_system/notemark_design_system.dart';
 import 'package:path/path.dart' as p;
 
 import '../library/theme_library.dart';
+import '../remote_mcp/ssh_terminal_service.dart';
 import 'assistant_remote_files.dart';
 import '../terminal/ssh_hosts.dart';
 import '../terminal/terminal_kind.dart';
@@ -274,141 +275,17 @@ class DesktopAssistantUiToolBridge implements AssistantUiToolBridge {
     'retriable': false,
   };
 
-  /// 按名称、主机地址或登录目标匹配已保存的主机。
-  SshHost? _matchRemoteHost(List<SshHost> hosts, String wanted) {
-    final String needle = wanted.trim().toLowerCase();
-    if (needle.isEmpty) {
-      return null;
+  SshTerminalService get _sshTerminalService {
+    SshHostRepository? repository;
+    try {
+      repository = ref.read(sshHostRepositoryProvider);
+    } catch (_) {
+      // 只读会话的测试或宿主不需要主机仓库；打开 SSH 时再要求它存在。
     }
-    for (final host in hosts) {
-      if (host.id == wanted) return host;
-    }
-    SshHost? byName;
-    SshHost? byAddress;
-    for (final SshHost host in hosts) {
-      if (byName == null &&
-          (host.id.toLowerCase() == needle ||
-              host.displayName.toLowerCase() == needle)) {
-        byName = host;
-      }
-      if (byAddress == null &&
-          (host.host.toLowerCase() == needle ||
-              host.target.toLowerCase() == needle)) {
-        byAddress = host;
-      }
-    }
-    return byName ?? byAddress;
-  }
-
-  Map<String, dynamic> _terminalSummary(TerminalSession session) => {
-    'session_id': session.id,
-    'title': session.title,
-    'kind': session.kind.wireName,
-    'user_controlled': session.userControlled,
-    'can_send': session.acceptsAgentInput,
-    'status': session.statusLabel,
-    'columns': session.columns,
-    'rows': session.lines,
-    'alternate_screen': session.screen.isAlternateScreen,
-    if (session.sshHost != null) ...{
-      'host': session.sshHost!.displayName,
-      'host_id': session.sshHost!.id,
-      'reconnect_state': session.reconnectState.phase.name,
-      'reconnect_attempt': session.reconnectState.attempt,
-    },
-    if (session.hasEnded && session.exitCode != null)
-      'exit_code': session.exitCode,
-    if (session.endReason != null) 'end_reason': session.endReason!.name,
-    'idle_ms': session.idleMs,
-    'idle': session.isIdle,
-    'polling_tier': session.pollingTier.name,
-  };
-
-  Map<String, dynamic> _terminalState(
-    TerminalSession session, {
-    int lines = 40,
-    int offset = 0,
-    int? since,
-  }) {
-    final frame = session.readScreen(
-      count: lines,
-      offset: offset,
-      since: since,
+    return SshTerminalService(
+      sessions: ref.read(terminalSessionsProvider.notifier),
+      hosts: repository,
     );
-    return {
-      'ok': true,
-      ..._terminalSummary(session),
-      'origin': session.origin.label,
-      if (session.ownerConversationId.isNotEmpty)
-        'owner_conversation_id': session.ownerConversationId,
-      if (session.errorMessage != null) 'error': session.errorMessage,
-      if (frame.cursor != null) 'screen_cursor': frame.cursor,
-      'screen_mode': frame.mode,
-      if (frame.reset != null) 'screen_reset': frame.reset,
-      'screen': frame.text,
-    };
-  }
-
-  Iterable<TerminalSession> _ownedTerminals(
-    String conversationId,
-    String? spaceId,
-  ) => ref
-      .read(terminalSessionsProvider)
-      .sessions
-      .where(
-        (session) =>
-            conversationId.isNotEmpty &&
-            session.isAgentOwned &&
-            (spaceId == null || session.ownerSpaceId == spaceId) &&
-            session.ownerConversationId == conversationId,
-      );
-
-  /// 列表、权限检查与实际输入从同一组可见终端查找，不按标题或默认会话回退。
-  TerminalSession? _ownedTerminal(
-    String sessionId,
-    String conversationId, [
-    String? spaceId,
-  ]) {
-    if (sessionId.isEmpty) return null;
-    for (final session in _ownedTerminals(conversationId, spaceId)) {
-      if (session.id == sessionId) return session;
-    }
-    return null;
-  }
-
-  /// 异步启动或写入后只在控制权仍属于原对话时附带画面。
-  Map<String, dynamic>? _controlChangeAfterWait(
-    TerminalSession session,
-    String conversationId, {
-    String? spaceId,
-  }) {
-    final linked = identical(
-      _ownedTerminal(session.id, conversationId, spaceId),
-      session,
-    );
-    if (linked && session.agentControlled) return null;
-    return <String, dynamic>{
-      'session_id': session.id,
-      'user_controlled': session.userControlled,
-      'can_send': false,
-      if (!linked && session.userControlled) 'released_to_user': true,
-      'notice': linked ? '用户已接管。暂停该终端相关操作，等用户指示。' : '终端已关闭或断开关联。不要重复发送或另开终端重试。',
-    };
-  }
-
-  Future<void> _awaitRemoteReady(
-    TerminalSession session, {
-    Duration timeout = const Duration(seconds: 20),
-  }) async {
-    final DateTime deadline = DateTime.now().add(timeout);
-    while (DateTime.now().isBefore(deadline)) {
-      if (session.hasEnded || session.userControlled || session.isRunning) {
-        break;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-    }
-    // 给登录横幅与提示符留出渲染时间，返回的屏幕才有内容可看。
-    await Future<void>.delayed(const Duration(milliseconds: 700));
   }
 
   @override
@@ -443,58 +320,12 @@ class DesktopAssistantUiToolBridge implements AssistantUiToolBridge {
       if (wanted.isEmpty) {
         return _terminalError('kind=ssh 时 host 不能为空。');
       }
-      final SshHostRepository repository = ref.read(sshHostRepositoryProvider);
-      final List<SshHost> hosts = await repository.loadHosts();
-      final SshHost? host = _matchRemoteHost(hosts, wanted);
-      if (host == null) {
-        return _terminalError('没有找到主机「$wanted」。请确认已在终端 › SSH 连接管理中保存该主机。');
-      }
-      if (!host.allowAiAccess) {
-        return _terminalError(
-          '主机「${host.displayName}」未开启「允许 AI 访问」，'
-          '请先在终端 › SSH 连接管理中打开并保存。',
-        );
-      }
-      final String? ssh = TerminalLauncher.findExecutable(<String>['ssh']);
-      if (ssh == null) {
-        return _terminalError('没有找到 ssh.exe，请先安装 OpenSSH 客户端。');
-      }
-      final String? password = host.authMethod == SshAuthMethod.password
-          ? await repository.readPassword(host.id)
-          : null;
-      final TerminalSession session = ref
-          .read(terminalSessionsProvider.notifier)
-          .createSsh(
-            host,
-            password: password,
-            sshExecutable: ssh,
-            origin: TerminalOrigin.agent,
-            ownerSpaceId: spaceId,
-            ownerConversationId: conversationId,
-            title: name.isEmpty ? null : name,
-          );
-      await _awaitRemoteReady(session);
-      final change = _controlChangeAfterWait(
-        session,
-        conversationId,
+      return _sshTerminalService.open(
+        host: wanted,
         spaceId: spaceId,
+        conversationId: conversationId,
+        name: name.isEmpty ? null : name,
       );
-      if (change != null) return {'ok': true, ...change};
-      if (session.status == TerminalSessionStatus.failed) {
-        return <String, dynamic>{
-          ..._terminalState(session),
-          'ok': false,
-          'error': session.errorMessage ?? '远端终端启动失败。',
-        };
-      }
-      if (session.status == TerminalSessionStatus.starting) {
-        return <String, dynamic>{
-          ..._terminalState(session),
-          'ok': false,
-          'error': '终端仍在连接，稍后用 terminal_read 查看屏幕。',
-        };
-      }
-      return _terminalState(session, lines: 40);
     }
 
     if (!TerminalLauncher.isAvailable(kind)) {
@@ -527,20 +358,20 @@ class DesktopAssistantUiToolBridge implements AssistantUiToolBridge {
         break;
       }
     }
-    final change = _controlChangeAfterWait(
+    final change = _sshTerminalService.controlChangeAfterWait(
       session,
+      spaceId,
       conversationId,
-      spaceId: spaceId,
     );
     if (change != null) return {'ok': true, ...change};
     if (session.status == TerminalSessionStatus.failed) {
       return <String, dynamic>{
-        ..._terminalState(session),
+        ..._sshTerminalService.terminalState(session),
         'ok': false,
         'error': session.errorMessage ?? '终端启动失败。',
       };
     }
-    return _terminalState(session, lines: 40);
+    return _sshTerminalService.terminalState(session, lines: 40);
   }
 
   /// 读取终端屏幕行数：DSH 用 `count`（新到旧偏移 `offset`），旧模板用 `lines`。
@@ -582,22 +413,18 @@ class DesktopAssistantUiToolBridge implements AssistantUiToolBridge {
     required String conversationId,
     String? spaceId,
   }) async {
-    final TerminalSession? session = _ownedTerminal(
-      '${args['sessionId'] ?? args['session_id'] ?? ''}'.trim(),
-      conversationId,
-      spaceId,
-    );
-    if (session == null) {
-      return _terminalError('没有找到本次对话打开的后台终端。');
-    }
-    // 读取即「有人还在看」：安静但被持续查看的终端不该按空闲回收。
-    final result = _terminalState(
-      session,
-      lines: _terminalLines(args),
+    final Map<String, dynamic> result = _sshTerminalService.read(
+      action: 'screen',
+      sessionId: '${args['sessionId'] ?? args['session_id'] ?? ''}'.trim(),
+      spaceId: spaceId ?? '',
+      conversationId: conversationId,
+      count: _terminalLines(args),
       offset: _terminalOffset(args),
       since: (args['since'] as num?)?.toInt(),
     );
-    if (session.agentControlled) session.touchActivity();
+    if (result['code'] == 'session_not_found') {
+      return _terminalError('没有找到本次对话打开的后台终端。');
+    }
     return result;
   }
 
@@ -608,91 +435,45 @@ class DesktopAssistantUiToolBridge implements AssistantUiToolBridge {
     String? spaceId,
     bool Function()? allowed,
   }) async {
-    final TerminalSession? session = _ownedTerminal(
-      '${args['sessionId'] ?? args['session_id'] ?? ''}'.trim(),
-      conversationId,
-      spaceId,
-    );
-    if (session == null) {
-      return {..._terminalError('没有找到本次对话打开的后台终端。'), 'input_sent': false};
-    }
+    final String sessionId = '${args['sessionId'] ?? args['session_id'] ?? ''}'
+        .trim();
     final String input = '${args['text'] ?? args['input'] ?? ''}';
-    if (input.isEmpty) {
-      return {..._terminalError('text 不能为空。'), 'input_sent': false};
+    // DSH 的 `submit` 对应旧的 `press_enter`：默认提交 Enter。
+    final bool submit = args.containsKey('submit')
+        ? args['submit'] != false
+        : args['press_enter'] != false;
+    final Map<String, dynamic> result = await _sshTerminalService.send(
+      sessionId: sessionId,
+      text: input,
+      submit: submit,
+      spaceId: spaceId ?? '',
+      conversationId: conversationId,
+      count: _terminalLines(args),
+      since: (args['since'] as num?)?.toInt(),
+      allowed: allowed,
+    );
+    if (result['code'] == 'session_not_found') {
+      return <String, dynamic>{
+        ..._terminalError('没有找到本次对话打开的后台终端。'),
+        'input_sent': false,
+      };
     }
-    if (session.userControlled) {
-      return {
+    if (result['code'] == 'invalid_arguments') {
+      return <String, dynamic>{
+        ..._terminalError('text 不能为空。'),
+        'input_sent': false,
+      };
+    }
+    if (result['code'] == 'user_controlled') {
+      return <String, dynamic>{
         ..._terminalError('该终端已由用户接管，原对话仅可查看。暂停相关操作，等用户指示。'),
-        'session_id': session.id,
+        'session_id': sessionId,
         'user_controlled': true,
         'can_send': false,
         'input_sent': false,
       };
     }
-    // DSH 的 `submit` 对应旧的 `press_enter`：默认提交 Enter。
-    final bool submit = args.containsKey('submit')
-        ? args['submit'] != false
-        : args['press_enter'] != false;
-    return session.queueAgentSend((sequence, output) async {
-      // 排队期间用户可能接管或关闭，不能把待写入的命令转交给新控制者。
-      if (allowed?.call() == false ||
-          (spaceId != null && spaceId != session.ownerSpaceId)) {
-        return {
-          ..._terminalError('操作已取消或不再允许输入。'),
-          'input_sent': false,
-          'command_sequence': sequence,
-        };
-      }
-      final changed = _controlChangeAfterWait(
-        session,
-        conversationId,
-        spaceId: spaceId,
-      );
-      if (changed != null) {
-        return {
-          ...changed,
-          ..._terminalError('终端已关闭或由用户接管，输入未发送。'),
-          'input_sent': false,
-          'command_sequence': sequence,
-        };
-      }
-      final since =
-          (args['since'] as num?)?.toInt() ?? session.lastScreenCursor;
-      final result = session.sendAgentInput(submit ? '$input\r' : input);
-      if (result != TerminalInputResult.sent) {
-        final partial = result == TerminalInputResult.partial;
-        return {
-          ..._terminalSummary(session),
-          ..._terminalError(
-            partial
-                ? '终端只收到部分输入，请先检查屏幕和输入行，不要直接重发。'
-                : '终端未接收输入（${session.statusLabel}），请先读取最新状态。',
-          ),
-          'input_sent': false,
-          if (partial) 'input_partial': true,
-          'command_sequence': sequence,
-          'command_status': 'unknown',
-        };
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      final change = _controlChangeAfterWait(
-        session,
-        conversationId,
-        spaceId: spaceId,
-      );
-      return {
-        'ok': true,
-        'input_sent': true,
-        'command_sequence': sequence,
-        'command_status': 'unknown',
-        if (change != null)
-          ...change
-        else ...{
-          ..._terminalState(session, lines: _terminalLines(args), since: since),
-          if (output.isNotEmpty) 'raw_output': output.toString(),
-        },
-      };
-    });
+    return result;
   }
 
   @override
@@ -701,34 +482,15 @@ class DesktopAssistantUiToolBridge implements AssistantUiToolBridge {
     required String conversationId,
     String? spaceId,
   }) async {
-    final TerminalSession? session = _ownedTerminal(
-      '${args['sessionId'] ?? args['session_id'] ?? ''}'.trim(),
-      conversationId,
-      spaceId,
+    final Map<String, dynamic> result = await _sshTerminalService.close(
+      sessionId: '${args['sessionId'] ?? args['session_id'] ?? ''}'.trim(),
+      spaceId: spaceId ?? '',
+      conversationId: conversationId,
     );
-    if (session == null) {
+    if (result['code'] == 'session_not_found') {
       return _terminalError('没有找到本次对话打开的后台终端。');
     }
-    final String sessionId = session.id;
-    if (session.userControlled) {
-      // 人已接管输入：只把终端移出 AGENT 的后台任务，进程与屏幕留给用户。
-      ref.read(terminalSessionsProvider.notifier).releaseToUser(sessionId);
-      return <String, dynamic>{
-        'ok': true,
-        'session_id': sessionId,
-        'closed': false,
-        'released_to_user': true,
-      };
-    }
-    // AGENT 自己关闭的会话不再向它发结束通知；进程停稳后事件才广播。
-    await ref
-        .read(terminalSessionsProvider.notifier)
-        .close(sessionId, reason: TerminalEndReason.closedByAgent);
-    return <String, dynamic>{
-      'ok': true,
-      'session_id': sessionId,
-      'closed': true,
-    };
+    return result;
   }
 
   @override
@@ -741,7 +503,10 @@ class DesktopAssistantUiToolBridge implements AssistantUiToolBridge {
     final hosts = includeSavedHosts && conversationId.isNotEmpty
         ? await ref.read(sshHostRepositoryProvider).loadHosts()
         : const <SshHost>[];
-    final sessions = _ownedTerminals(conversationId, spaceId);
+    final sessions = _sshTerminalService.ownedSessions(
+      spaceId ?? '',
+      conversationId,
+    );
     return <String, dynamic>{
       'ok': true,
       if (includeSavedHosts)
@@ -757,7 +522,10 @@ class DesktopAssistantUiToolBridge implements AssistantUiToolBridge {
         ],
       'terminals': [
         for (final session in sessions)
-          {..._terminalSummary(session), 'started_at': session.startedAtMs},
+          {
+            ..._sshTerminalService.terminalSummary(session),
+            'started_at': session.startedAtMs,
+          },
       ],
     };
   }
@@ -768,10 +536,10 @@ class DesktopAssistantUiToolBridge implements AssistantUiToolBridge {
     required String conversationId,
     String? spaceId,
   }) {
-    final TerminalSession? session = _ownedTerminal(
+    final TerminalSession? session = _sshTerminalService.ownedSession(
       sessionId,
+      spaceId ?? '',
       conversationId,
-      spaceId,
     );
     return session?.sshHost != null;
   }

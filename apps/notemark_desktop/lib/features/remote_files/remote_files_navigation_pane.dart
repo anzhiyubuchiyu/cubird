@@ -312,87 +312,77 @@ class _ActiveConnectionRow extends StatelessWidget {
         reconnectAttempt > 0 ? '正在重新连接 · 第 $reconnectAttempt 次' : '正在重新连接…',
       RemoteLinkState.interrupted => '连接已断开',
     };
-    return Container(
-      margin: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: 1,
-      ),
+    return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm,
-        vertical: AppSpacing.xs + 2,
+        vertical: 2,
       ),
-      decoration: AppSelectionStyle.rowDecoration(
-        context,
-        selected: true,
-        hovered: false,
-      ),
-      child: Row(
-        children: <Widget>[
-          SizedBox(
-            width: 3,
-            height: 18,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: AppSelectionStyle.indicator(context),
-                borderRadius: BorderRadius.circular(2),
+      child: NotemarkLiquidGlass(
+        radius: AppRadius.md,
+        elevation: NotemarkGlassElevation.row,
+        intensity: 0.96,
+        blur: false,
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm + 2,
+          vertical: AppSpacing.xs + 2,
+        ),
+        child: Row(
+          children: <Widget>[
+            LucideIcon(
+              remoteProtocolIcon(connection.protocol),
+              size: 15,
+              color: scheme.onSurface,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    connection.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurface,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: link == RemoteLinkState.interrupted
+                          ? scheme.error
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-          const SizedBox(width: AppSpacing.sm - 1),
-          LucideIcon(
-            remoteProtocolIcon(connection.protocol),
-            size: 15,
-            color: scheme.primary,
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  connection.displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
+            const SizedBox(width: AppSpacing.xs),
+            if (connecting || link == RemoteLinkState.reconnecting)
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              Tooltip(
+                message: link == RemoteLinkState.interrupted ? '连接已断开' : '已连接',
+                child: NotemarkStatusDot(
+                  color: link == RemoteLinkState.interrupted
+                      ? scheme.error
+                      : (theme.brightness == Brightness.light
+                            ? AppPalette.lightSuccess
+                            : AppPalette.darkSuccess),
+                  size: 8,
                 ),
-                const SizedBox(height: 1),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: link == RemoteLinkState.interrupted
-                        ? scheme.error
-                        : scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          if (connecting || link == RemoteLinkState.reconnecting)
-            const SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          else
-            Tooltip(
-              message: link == RemoteLinkState.interrupted ? '连接已断开' : '已连接',
-              child: NotemarkStatusDot(
-                color: link == RemoteLinkState.interrupted
-                    ? scheme.error
-                    : (theme.brightness == Brightness.light
-                          ? AppPalette.lightSuccess
-                          : AppPalette.darkSuccess),
-                size: 8,
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'drag_isolation.dart';
 import 'icons.dart';
+import 'motion.dart';
 import 'scroll.dart';
 import 'selectable_text.dart';
 import 'selection.dart';
@@ -459,13 +461,17 @@ class NotemarkPill extends StatelessWidget {
             ),
             const SizedBox(width: AppSpacing.xs),
           ],
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: foreground,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0,
-              fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: foreground,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0,
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ],
@@ -820,16 +826,31 @@ class _NotemarkListRowState extends State<NotemarkListRow> {
             : SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovering = true),
         onExit: (_) => setState(() => _hovering = false),
-        child: AnimatedContainer(
-          duration: AppMotion.of(context, AppDuration.fast),
-          curve: AppDuration.easeStandard,
-          constraints: BoxConstraints(minHeight: minHeight),
-          decoration: AppSelectionStyle.rowDecoration(
-            context,
-            selected: widget.selected,
-            hovered: _hovering,
-          ),
-          child: Stack(
+        child: CustomPaint(
+          painter: widget.selected
+              ? NotemarkLiquidGlassLensPainter(
+                  radius: AppRadius.md,
+                  brightness: theme.brightness,
+                  intensity: _hovering ? 1.0 : 0.85,
+                )
+              : null,
+          foregroundPainter: widget.selected
+              ? NotemarkLiquidGlassRimPainter(
+                  radius: AppRadius.md,
+                  brightness: theme.brightness,
+                  intensity: _hovering ? 1.08 : 0.92,
+                )
+              : null,
+          child: AnimatedContainer(
+            duration: AppMotion.of(context, AppDuration.fast),
+            curve: AppDuration.easeStandard,
+            constraints: BoxConstraints(minHeight: minHeight),
+            decoration: AppSelectionStyle.rowDecoration(
+              context,
+              selected: widget.selected,
+              hovered: _hovering,
+            ),
+            child: Stack(
             children: <Widget>[
               Material(
                 color: Colors.transparent,
@@ -867,11 +888,11 @@ class _NotemarkListRowState extends State<NotemarkListRow> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w500,
+                                  fontWeight: widget.selected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
                                   height: 1.35,
-                                  color: widget.selected
-                                      ? scheme.primary
-                                      : scheme.onSurface,
+                                  color: scheme.onSurface,
                                 ),
                               ),
                               if (widget.subtitle != null) ...<Widget>[
@@ -994,6 +1015,7 @@ class _NotemarkListRowState extends State<NotemarkListRow> {
                 ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -1167,7 +1189,25 @@ class NotemarkEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            NotemarkIconTile(icon: icon, tone: tone, size: compact ? 34 : 44),
+            SizedBox(
+              width: compact ? 36 : 44,
+              height: compact ? 36 : 44,
+              child: NotemarkLiquidGlass(
+                radius: AppRadius.md,
+                elevation: NotemarkGlassElevation.control,
+                blur: false,
+                intensity: 0.9,
+                child: Center(
+                  child: IconTheme(
+                    data: IconThemeData(
+                      size: compact ? 16 : 20,
+                      color: scheme.onSurface,
+                    ),
+                    child: icon,
+                  ),
+                ),
+              ),
+            ),
             SizedBox(height: compact ? AppSpacing.md : AppSpacing.lg),
             Text(
               title,
@@ -1184,12 +1224,13 @@ class NotemarkEmptyState extends StatelessWidget {
             if (message != null) ...<Widget>[
               const SizedBox(height: AppSpacing.sm),
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 400),
+                constraints: const BoxConstraints(maxWidth: 420),
                 child: Text(
                   message!,
                   textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium?.copyWith(
+                  style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
+                    height: 1.65,
                   ),
                 ),
               ),
@@ -1625,9 +1666,9 @@ class _ToastHostState extends State<_ToastHost>
     final ColorScheme scheme = theme.colorScheme;
     final bool dark = theme.brightness == Brightness.dark;
     final Color toneColor = switch (widget.tone) {
-      NotemarkTone.success => AppPalette.darkSuccess,
-      NotemarkTone.warning => AppPalette.darkWarning,
-      NotemarkTone.danger => AppPalette.darkDanger,
+      NotemarkTone.success => AppToneColor.of(AppTone.green, theme.brightness),
+      NotemarkTone.warning => AppToneColor.of(AppTone.orange, theme.brightness),
+      NotemarkTone.danger => scheme.error,
       _ => dark ? scheme.primary : scheme.inversePrimary,
     };
     final Widget icon = switch (widget.tone) {
@@ -2076,7 +2117,7 @@ class _SideSheetRoute<T> extends PopupRoute<T> {
   }
 }
 
-/// 工作区背景：内容画布。
+/// 工作区背景：纯净平整画布。
 class NotemarkBlueprintBackdrop extends StatelessWidget {
   const NotemarkBlueprintBackdrop({super.key, required this.child});
 
@@ -2086,6 +2127,680 @@ class NotemarkBlueprintBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     return ColoredBox(color: context.surfaces.canvas, child: child);
   }
+}
+
+/// 侧栏与面板通用的 3D 悬浮液态玻璃操作条（例如「+ 新建终端」「+ 新建连接」）。
+///
+/// 通过外层双层投影、半透明竖向折射渐变、渐变圆角高光边框与顶部微反光带，
+/// 呈现出克制的液态玻璃悬浮厚度；颜色完全跟随当前主题。
+class NotemarkGhostActionBar extends StatelessWidget {
+  const NotemarkGhostActionBar({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.icon = 'plus',
+    this.active = false,
+    this.enabled = true,
+    this.height = 36,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final String icon;
+  final bool active;
+  final bool enabled;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    return NotemarkInteractive(
+      enabled: enabled && onTap != null,
+      onTap: onTap,
+      builder: (BuildContext context, NotemarkInteractionState state) {
+        final double t = (state.focused ? 1.0 : state.hover).clamp(0.0, 1.0);
+        final double press = state.press.clamp(0.0, 1.0);
+        return Transform.translate(
+          offset: Offset(0, press * 0.6 - t * 0.5),
+          child: NotemarkLiquidGlass(
+            radius: AppRadius.md + 1,
+            elevation: active
+                ? NotemarkGlassElevation.raised
+                : NotemarkGlassElevation.control,
+            intensity: active ? 1.0 : (0.72 + t * 0.38),
+            blur: false,
+            child: SizedBox(
+              height: height,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                child: Row(
+                  children: <Widget>[
+                    LucideIcon(
+                      icon,
+                      size: 14,
+                      color: enabled
+                          ? scheme.onSurface.withValues(alpha: active ? 1 : 0.9)
+                          : scheme.onSurfaceVariant.withValues(alpha: 0.45),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: enabled
+                              ? scheme.onSurface
+                              : scheme.onSurfaceVariant.withValues(alpha: 0.45),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 液态玻璃的悬浮高度档位。
+enum NotemarkGlassElevation { row, control, raised, floating }
+
+/// 3D 悬浮液态玻璃容器：外层双层投影 + 可选毛玻璃模糊 + 折射渐变面 + 渐变高光倒角边。
+///
+/// 阴影绘制在 [ClipRRect] 外侧以免被裁切；倒角高光由 [NotemarkLiquidGlassRimPainter]
+/// 按连续 [RRect] 路径绘制，避免 Flutter 非均匀 `Border` 与 `borderRadius` 冲突。
+class NotemarkLiquidGlass extends StatelessWidget {
+  const NotemarkLiquidGlass({
+    super.key,
+    required this.child,
+    this.radius = AppRadius.lg,
+    this.elevation = NotemarkGlassElevation.raised,
+    this.intensity = 1.0,
+    this.blur = true,
+    this.blurSigma = 22,
+    this.baseColor,
+    this.padding,
+    this.clip = Clip.antiAlias,
+  });
+
+  final Widget child;
+  final double radius;
+  final NotemarkGlassElevation elevation;
+
+  /// 玻璃高光与表面亮度系数（常用于悬停/聚焦/激活态平滑过渡）。
+  final double intensity;
+
+  /// 是否启用真实背景毛玻璃模糊；密排列表行建议关闭以保持滚动流畅。
+  final bool blur;
+  final double blurSigma;
+
+  /// 自定义底色基值；省略时从当前主题画布/抬升表面取中性透明玻璃。
+  final Color? baseColor;
+  final EdgeInsetsGeometry? padding;
+  final Clip clip;
+
+  static List<BoxShadow> shadows(
+    Brightness brightness,
+    NotemarkGlassElevation elevation, {
+    double intensity = 1.0,
+  }) {
+    final bool dark = brightness == Brightness.dark;
+    final double k = intensity.clamp(0.4, 1.5);
+    return switch (elevation) {
+      NotemarkGlassElevation.row => <BoxShadow>[
+        BoxShadow(
+          color: Colors.black.withValues(alpha: (dark ? 0.18 : 0.05) * k),
+          blurRadius: dark ? 9 : 7,
+          offset: const Offset(0, 2),
+          spreadRadius: -1,
+        ),
+        BoxShadow(
+          color: Colors.black.withValues(alpha: (dark ? 0.10 : 0.025) * k),
+          blurRadius: 2,
+          offset: const Offset(0, 1),
+        ),
+      ],
+      NotemarkGlassElevation.control => <BoxShadow>[
+        BoxShadow(
+          color: Colors.black.withValues(alpha: (dark ? 0.22 : 0.06) * k),
+          blurRadius: dark ? 12 : 10,
+          offset: const Offset(0, 3),
+          spreadRadius: -1.5,
+        ),
+        BoxShadow(
+          color: Colors.black.withValues(alpha: (dark ? 0.12 : 0.03) * k),
+          blurRadius: 2.5,
+          offset: const Offset(0, 1),
+        ),
+      ],
+      NotemarkGlassElevation.raised => <BoxShadow>[
+        BoxShadow(
+          color: Colors.black.withValues(alpha: (dark ? 0.26 : 0.08) * k),
+          blurRadius: dark ? 18 : 16,
+          offset: const Offset(0, 5),
+          spreadRadius: -2,
+        ),
+        BoxShadow(
+          color: Colors.black.withValues(alpha: (dark ? 0.14 : 0.035) * k),
+          blurRadius: 4,
+          offset: const Offset(0, 1.5),
+        ),
+      ],
+      NotemarkGlassElevation.floating => <BoxShadow>[
+        BoxShadow(
+          color: Colors.black.withValues(alpha: (dark ? 0.34 : 0.10) * k),
+          blurRadius: dark ? 26 : 22,
+          offset: const Offset(0, 9),
+          spreadRadius: -3,
+        ),
+        BoxShadow(
+          color: Colors.black.withValues(alpha: (dark ? 0.18 : 0.045) * k),
+          blurRadius: 5,
+          offset: const Offset(0, 2),
+        ),
+      ],
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final bool dark = theme.brightness == Brightness.dark;
+    final NotemarkSurfaces surfaces = context.surfaces;
+    final double k = intensity.clamp(0.0, 1.5);
+    final BorderRadius borderRadius = BorderRadius.circular(radius);
+
+    // 模糊态保留柔和半透折射；非模糊态仅做克制的表面微抬与轻玻璃质感。
+    final Color topBase = (baseColor ?? (dark ? surfaces.raised : Colors.white))
+        .withValues(alpha: blur ? (dark ? 0.58 : 0.72) : (dark ? 0.94 : 0.96));
+    final Color bottomBase =
+        (baseColor ?? (dark ? surfaces.canvas : Colors.white)).withValues(
+          alpha: blur ? (dark ? 0.50 : 0.64) : (dark ? 0.90 : 0.91),
+        );
+
+    Widget body = CustomPaint(
+      painter: NotemarkLiquidGlassLensPainter(
+        radius: radius,
+        brightness: theme.brightness,
+        intensity: k,
+        topColor: topBase,
+        bottomColor: bottomBase,
+      ),
+      child: padding == null ? child : Padding(padding: padding!, child: child),
+    );
+
+    if (blur) {
+      body = BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+        child: body,
+      );
+    }
+
+    return CustomPaint(
+      painter: _NotemarkOuterShadowPainter(
+        radius: radius,
+        shadows: shadows(theme.brightness, elevation, intensity: k),
+      ),
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        clipBehavior: clip,
+        child: CustomPaint(
+          foregroundPainter: NotemarkLiquidGlassRimPainter(
+            radius: radius,
+            brightness: theme.brightness,
+            intensity: k,
+          ),
+          child: body,
+        ),
+      ),
+    );
+  }
+}
+
+/// 液态玻璃内部透镜绘制器：通透底渐变 + 上穹顶曲面反光 + 下缘焦散回光 + 侧缘折射暗角。
+class NotemarkLiquidGlassLensPainter extends CustomPainter {
+  const NotemarkLiquidGlassLensPainter({
+    required this.radius,
+    required this.brightness,
+    this.intensity = 1.0,
+    this.topColor,
+    this.bottomColor,
+  });
+
+  final double radius;
+  final Brightness brightness;
+  final double intensity;
+  final Color? topColor;
+  final Color? bottomColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final bool dark = brightness == Brightness.dark;
+    final double k = intensity.clamp(0.0, 1.5);
+    final Rect rect = Offset.zero & size;
+    final RRect rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+
+    canvas.save();
+    canvas.clipRRect(rrect);
+
+    if (topColor != null && bottomColor != null) {
+      final Paint basePaint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[topColor!, bottomColor!],
+        ).createShader(rect);
+      canvas.drawRect(rect, basePaint);
+    }
+
+    // 上半穹顶微光：极淡宽扁椭圆渐变，仅保留一丝曲面受光感。
+    final Rect domeBounds = Rect.fromLTWH(
+      -size.width * 0.65,
+      -size.height * 0.95,
+      size.width * 2.3,
+      size.height * 1.65,
+    );
+    final Paint domePaint = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(0, -0.05),
+        radius: 0.85,
+        stops: const <double>[0.0, 0.48, 1.0],
+        colors: <Color>[
+          Colors.white.withValues(
+            alpha: ((dark ? 0.032 : 0.24) * k).clamp(0.0, 0.36),
+          ),
+          Colors.white.withValues(
+            alpha: ((dark ? 0.012 : 0.08) * k).clamp(0.0, 0.14),
+          ),
+          Colors.white.withValues(alpha: 0),
+        ],
+      ).createShader(domeBounds);
+    canvas.drawRect(rect, domePaint);
+
+    // 底部极弱焦散回光：若隐若现的厚度暗示。
+    final Rect causticBounds = Rect.fromLTWH(
+      -size.width * 0.25,
+      size.height * 0.48,
+      size.width * 1.5,
+      size.height * 1.0,
+    );
+    final Paint causticPaint = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(0, 0.45),
+        radius: 0.78,
+        stops: const <double>[0.0, 0.58, 1.0],
+        colors: <Color>[
+          Colors.white.withValues(
+            alpha: ((dark ? 0.018 : 0.14) * k).clamp(0.0, 0.22),
+          ),
+          Colors.white.withValues(
+            alpha: ((dark ? 0.006 : 0.04) * k).clamp(0.0, 0.08),
+          ),
+          Colors.white.withValues(alpha: 0),
+        ],
+      ).createShader(causticBounds);
+    canvas.drawRect(rect, causticPaint);
+
+    // 极轻的左右侧缘吸收暗角。
+    final Paint sideAbsorption = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        stops: const <double>[0.0, 0.12, 0.88, 1.0],
+        colors: <Color>[
+          Colors.black.withValues(alpha: dark ? 0.04 : 0.01),
+          Colors.transparent,
+          Colors.transparent,
+          Colors.black.withValues(alpha: dark ? 0.04 : 0.01),
+        ],
+      ).createShader(rect);
+    canvas.drawRect(rect, sideAbsorption);
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant NotemarkLiquidGlassLensPainter oldDelegate) =>
+      oldDelegate.radius != radius ||
+      oldDelegate.brightness != brightness ||
+      oldDelegate.intensity != intensity ||
+      oldDelegate.topColor != topColor ||
+      oldDelegate.bottomColor != bottomColor;
+}
+
+/// 凹陷蚀刻玻璃槽：用于侧栏搜索框与分段开关底座，托起上层的 3D 悬浮玻璃片。
+class NotemarkGlassTrough extends StatelessWidget {
+  const NotemarkGlassTrough({
+    super.key,
+    required this.child,
+    this.radius = AppRadius.sm + 2,
+    this.padding,
+    this.focused = false,
+    this.height,
+  });
+
+  final Widget child;
+  final double radius;
+  final EdgeInsetsGeometry? padding;
+  final bool focused;
+  final double? height;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
+    final BorderRadius borderRadius = BorderRadius.circular(radius);
+    return SizedBox(
+      height: height,
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: CustomPaint(
+          foregroundPainter: _NotemarkGlassTroughRimPainter(
+            radius: radius,
+            brightness: Theme.of(context).brightness,
+            focused: focused,
+          ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: dark
+                  ? Colors.black.withValues(alpha: focused ? 0.22 : 0.16)
+                  : Colors.black.withValues(alpha: focused ? 0.048 : 0.032),
+            ),
+            child: padding == null
+                ? child
+                : Padding(padding: padding!, child: child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NotemarkGlassTroughRimPainter extends CustomPainter {
+  const _NotemarkGlassTroughRimPainter({
+    required this.radius,
+    required this.brightness,
+    required this.focused,
+  });
+
+  final double radius;
+  final Brightness brightness;
+  final bool focused;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final bool dark = brightness == Brightness.dark;
+    final Rect rect = Offset.zero & size;
+    final RRect clipRRect = RRect.fromRectAndRadius(
+      rect,
+      Radius.circular(radius),
+    );
+
+    canvas.save();
+    canvas.clipRRect(clipRRect);
+
+    // 顶部凹陷内阴影：极淡凹槽深度，与轻玻璃按钮自然衔接。
+    final Path innerShadowPath = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(rect.inflate(16))
+      ..addRRect(clipRRect.shift(const Offset(0, 1.2)));
+    final Paint shadowPaint = Paint()
+      ..color = Colors.black.withValues(alpha: dark ? 0.16 : 0.035)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.8);
+    canvas.drawPath(innerShadowPath, shadowPaint);
+
+    // 轮廓描边：与外层微玻璃细边保持同档低对比中性灰。
+    final RRect rim = RRect.fromRectAndRadius(
+      rect.deflate(0.5),
+      Radius.circular((radius - 0.5).clamp(0, radius)),
+    );
+    final Paint borderPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.9
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: focused
+            ? <Color>[
+                (dark ? Colors.white : Colors.black).withValues(
+                  alpha: dark ? 0.15 : 0.14,
+                ),
+                (dark ? Colors.white : Colors.black).withValues(
+                  alpha: dark ? 0.10 : 0.10,
+                ),
+              ]
+            : dark
+            ? <Color>[
+                Colors.black.withValues(alpha: 0.16),
+                Colors.white.withValues(alpha: 0.055),
+              ]
+            : <Color>[
+                Colors.black.withValues(alpha: 0.055),
+                Colors.white.withValues(alpha: 0.50),
+              ],
+      ).createShader(rect);
+    canvas.drawRRect(rim, borderPaint);
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _NotemarkGlassTroughRimPainter oldDelegate) =>
+      oldDelegate.radius != radius ||
+      oldDelegate.brightness != brightness ||
+      oldDelegate.focused != focused;
+}
+
+/// 液态玻璃外层投影绘制器：通过 even-odd 挖空组件本体，防止半透明玻璃内透出暗影底块。
+class _NotemarkOuterShadowPainter extends CustomPainter {
+  const _NotemarkOuterShadowPainter({
+    required this.radius,
+    required this.shadows,
+  });
+
+  final double radius;
+  final List<BoxShadow> shadows;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || shadows.isEmpty) return;
+    final Rect rect = Offset.zero & size;
+    final RRect cutout = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+    double maxSpread = 0;
+    for (final BoxShadow shadow in shadows) {
+      final double reach =
+          shadow.blurRadius * 2 +
+          shadow.spreadRadius.abs() +
+          shadow.offset.dx.abs() +
+          shadow.offset.dy.abs();
+      if (reach > maxSpread) maxSpread = reach;
+    }
+    final Path outside = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(rect.inflate(maxSpread + 8))
+      ..addRRect(cutout);
+    canvas.save();
+    canvas.clipPath(outside);
+    for (final BoxShadow shadow in shadows) {
+      final Rect shifted = rect
+          .shift(shadow.offset)
+          .inflate(shadow.spreadRadius);
+      final double r = (radius + shadow.spreadRadius).clamp(0.0, 999.0);
+      final Paint paint = Paint()
+        ..color = shadow.color
+        ..maskFilter = MaskFilter.blur(
+          BlurStyle.normal,
+          shadow.blurRadius * 0.5,
+        );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(shifted, Radius.circular(r)),
+        paint,
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _NotemarkOuterShadowPainter oldDelegate) =>
+      oldDelegate.radius != radius || oldDelegate.shadows != shadows;
+}
+
+/// 液态玻璃双层倒角绘制器：外层折射发丝边 + 内层菲涅耳高光边 + 沿圆角贴合的顶/底高光弧。
+class NotemarkLiquidGlassRimPainter extends CustomPainter {
+  const NotemarkLiquidGlassRimPainter({
+    required this.radius,
+    required this.brightness,
+    this.intensity = 1.0,
+    this.strokeWidth = 1.0,
+  });
+
+  final double radius;
+  final Brightness brightness;
+  final double intensity;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final bool dark = brightness == Brightness.dark;
+    final double k = intensity.clamp(0.0, 1.5);
+    final Rect rect = Offset.zero & size;
+
+    // 1. 外层克制发丝边：轻描轮廓，不抢内容视线。
+    final double outerInset = 0.45;
+    final RRect outer = RRect.fromRectAndRadius(
+      rect.deflate(outerInset),
+      Radius.circular((radius - outerInset).clamp(0, radius)),
+    );
+    final Paint outerPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.85
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        stops: const <double>[0.0, 0.45, 1.0],
+        colors: dark
+            ? <Color>[
+                Colors.white.withValues(alpha: (0.075 * k).clamp(0.0, 0.16)),
+                Colors.white.withValues(alpha: (0.032 * k).clamp(0.0, 0.08)),
+                Colors.white.withValues(alpha: (0.055 * k).clamp(0.0, 0.12)),
+              ]
+            : <Color>[
+                Colors.black.withValues(alpha: (0.048 * k).clamp(0.0, 0.10)),
+                Colors.black.withValues(alpha: (0.068 * k).clamp(0.0, 0.12)),
+                Colors.black.withValues(alpha: (0.088 * k).clamp(0.0, 0.15)),
+              ],
+      ).createShader(rect);
+    canvas.drawRRect(outer, outerPaint);
+
+    // 2. 内层微弱菲涅耳倒角边：顶缘略亮、中部隐入、底缘轻回光。
+    final double innerInset = 1.25;
+    final RRect inner = RRect.fromRectAndRadius(
+      rect.deflate(innerInset),
+      Radius.circular((radius - innerInset).clamp(0, radius)),
+    );
+    final Paint innerRimPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        stops: const <double>[0.0, 0.24, 0.56, 0.84, 1.0],
+        colors: dark
+            ? <Color>[
+                Colors.white.withValues(alpha: (0.11 * k).clamp(0.0, 0.22)),
+                Colors.white.withValues(alpha: (0.04 * k).clamp(0.0, 0.10)),
+                Colors.white.withValues(alpha: (0.012 * k).clamp(0.0, 0.04)),
+                Colors.white.withValues(alpha: (0.025 * k).clamp(0.0, 0.06)),
+                Colors.white.withValues(alpha: (0.045 * k).clamp(0.0, 0.10)),
+              ]
+            : <Color>[
+                Colors.white.withValues(alpha: (0.55 * k).clamp(0.0, 0.72)),
+                Colors.white.withValues(alpha: (0.25 * k).clamp(0.0, 0.38)),
+                Colors.white.withValues(alpha: (0.06 * k).clamp(0.0, 0.14)),
+                Colors.white.withValues(alpha: (0.14 * k).clamp(0.0, 0.26)),
+                Colors.white.withValues(alpha: (0.28 * k).clamp(0.0, 0.44)),
+              ],
+      ).createShader(rect);
+    canvas.drawRRect(inner, innerRimPaint);
+
+    // 3. 沿圆角贴合的极轻顶缘反光弧：仅留一丝光泽。
+    final double arcInset = 0.9;
+    final RRect arcRRect = RRect.fromRectAndRadius(
+      rect.deflate(arcInset),
+      Radius.circular((radius - arcInset).clamp(0, radius)),
+    );
+    final double topBand = (radius * 0.9).clamp(4.0, size.height * 0.40);
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(0, 0, size.width, topBand));
+    final Paint topArcPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0
+      ..shader = LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        stops: const <double>[0.0, 0.12, 0.5, 0.88, 1.0],
+        colors: <Color>[
+          Colors.white.withValues(alpha: 0),
+          Colors.white.withValues(
+            alpha: ((dark ? 0.055 : 0.30) * k).clamp(0.0, 0.45),
+          ),
+          Colors.white.withValues(
+            alpha: ((dark ? 0.095 : 0.48) * k).clamp(0.0, 0.62),
+          ),
+          Colors.white.withValues(
+            alpha: ((dark ? 0.055 : 0.30) * k).clamp(0.0, 0.45),
+          ),
+          Colors.white.withValues(alpha: 0),
+        ],
+      ).createShader(rect);
+    canvas.drawRRect(arcRRect, topArcPaint);
+    canvas.restore();
+
+    // 4. 沿底缘贴合的微弱焦散弧。
+    final double bottomBand = (radius * 0.65).clamp(3.0, size.height * 0.28);
+    canvas.save();
+    canvas.clipRect(
+      Rect.fromLTWH(0, size.height - bottomBand, size.width, bottomBand),
+    );
+    final Paint bottomArcPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.85
+      ..shader = LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        stops: const <double>[0.0, 0.22, 0.5, 0.78, 1.0],
+        colors: <Color>[
+          Colors.white.withValues(alpha: 0),
+          Colors.white.withValues(
+            alpha: ((dark ? 0.018 : 0.12) * k).clamp(0.0, 0.24),
+          ),
+          Colors.white.withValues(
+            alpha: ((dark ? 0.04 : 0.26) * k).clamp(0.0, 0.38),
+          ),
+          Colors.white.withValues(
+            alpha: ((dark ? 0.018 : 0.12) * k).clamp(0.0, 0.24),
+          ),
+          Colors.white.withValues(alpha: 0),
+        ],
+      ).createShader(rect);
+    canvas.drawRRect(arcRRect, bottomArcPaint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant NotemarkLiquidGlassRimPainter oldDelegate) =>
+      oldDelegate.radius != radius ||
+      oldDelegate.brightness != brightness ||
+      oldDelegate.intensity != intensity ||
+      oldDelegate.strokeWidth != strokeWidth;
 }
 
 /// 键帽提示：`Ctrl` + `S` 这类快捷键的可视化。
@@ -2101,10 +2816,14 @@ class NotemarkKbd extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: surfaces.raised,
+        color: theme.brightness == Brightness.dark
+            ? surfaces.sunken
+            : surfaces.raised,
         borderRadius: BorderRadius.circular(AppRadius.xs),
         border: Border.all(
-          color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
+          color: theme.brightness == Brightness.dark
+              ? surfaces.line
+              : theme.colorScheme.onSurface.withValues(alpha: 0.08),
         ),
       ),
       child: Text(

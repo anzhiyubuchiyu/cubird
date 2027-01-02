@@ -657,6 +657,9 @@ class _FakeSshHostRepository implements SshHostRepository {
   Future<void> ensureKnownHostsDirectory() async {}
 
   @override
+  Future<bool> isHostTrusted(SshHost host) async => true;
+
+  @override
   Future<void> clearKnownHost(String id) async {}
 
   @override

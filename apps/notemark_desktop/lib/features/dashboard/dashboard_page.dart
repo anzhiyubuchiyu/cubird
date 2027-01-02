@@ -228,7 +228,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
       kind == ContentKind.document || kind == ContentKind.note;
 }
 
-/// 欢迎区：居中问候语与日期行。
+/// 欢迎区：左对齐工作台报头与空间/日期信息。
 class _WelcomeHeader extends StatelessWidget {
   const _WelcomeHeader({required this.spaceName});
 
@@ -238,39 +238,80 @@ class _WelcomeHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
+    final bool dark = theme.brightness == Brightness.dark;
     final DateTime now = DateTime.now();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    final Widget meta = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
       children: <Widget>[
-        NotemarkGreeting(greetingFor(now.hour)),
-        const SizedBox(height: AppSpacing.md),
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.xs,
-          children: <Widget>[
-            NotemarkNumeric(
-              dateLine(now),
-              style: theme.textTheme.bodyMedium?.copyWith(
+        NotemarkNumeric(
+          dateLine(now),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.sm,
+            vertical: 3,
+          ),
+          decoration: BoxDecoration(
+            color: dark
+                ? context.surfaces.chrome
+                : scheme.onSurface.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(AppRadius.xs),
+            border: Border.all(
+              color: dark
+                  ? scheme.outlineVariant
+                  : scheme.onSurface.withValues(alpha: 0.07),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              LucideIcon(
+                'database',
+                size: 12,
                 color: scheme.onSurfaceVariant,
               ),
-            ),
-            Text(
-              '·',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+              const SizedBox(width: AppSpacing.xs + 2),
+              Text(
+                spaceName ?? '本地工作台',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
-            ),
-            Text(
-              spaceName ?? '本地工作台',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
+    );
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final Widget title = DefaultTextStyle.merge(
+          textAlign: TextAlign.left,
+          child: NotemarkGreeting(greetingFor(now.hour)),
+        );
+        if (constraints.maxWidth < 560) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              title,
+              const SizedBox(height: AppSpacing.sm),
+              meta,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: <Widget>[
+            Expanded(child: Align(alignment: Alignment.centerLeft, child: title)),
+            const SizedBox(width: AppSpacing.lg),
+            Padding(padding: const EdgeInsets.only(bottom: 4), child: meta),
+          ],
+        );
+      },
     );
   }
 }
@@ -308,60 +349,54 @@ class _SearchEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
-    final surfaces = context.surfaces;
     return NotemarkInteractive(
       onTap: () => unawaited(showNotemarkSearchDialog(context)),
       builder: (context, state) {
         final double t = state.focused ? 1 : state.hover;
-        return Container(
-          constraints: const BoxConstraints(minHeight: 56),
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.lg,
-            vertical: AppSpacing.sm,
-          ),
-          decoration: BoxDecoration(
-            color: Color.lerp(surfaces.raised, surfaces.subtle, state.press),
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            border: Border.all(
-              color: Color.lerp(
-                theme.brightness == Brightness.light
-                    ? scheme.onSurface.withValues(alpha: 0.07)
-                    : Colors.transparent,
-                state.focused
-                    ? scheme.primary
-                    : scheme.primary.withValues(alpha: 0.55),
-                t,
-              )!,
+        return Transform.translate(
+          offset: Offset(0, state.press * 0.5 - t * 0.5),
+          child: NotemarkLiquidGlass(
+            radius: AppRadius.lg,
+            elevation: t > 0.2
+                ? NotemarkGlassElevation.raised
+                : NotemarkGlassElevation.control,
+            intensity: 0.8 + t * 0.35,
+            blur: false,
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg,
+              vertical: AppSpacing.sm,
             ),
-            boxShadow: BoxShadow.lerpList(
-              surfaces.cardShadow,
-              surfaces.cardHoverShadow,
-              t,
-            ),
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) => Row(
-              children: [
-                LucideIcon(
-                  'search',
-                  size: 20,
-                  color: Color.lerp(scheme.onSurfaceVariant, scheme.primary, t),
-                ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Text(
-                    '搜索笔记、文档…',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontSize: AppTextSize.cardTitle,
-                      color: scheme.onSurfaceVariant,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 34),
+              child: LayoutBuilder(
+                builder: (context, constraints) => Row(
+                  children: [
+                    LucideIcon(
+                      'search',
+                      size: 18,
+                      color: Color.lerp(
+                        scheme.onSurfaceVariant,
+                        scheme.onSurface,
+                        t,
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Text(
+                        '搜索笔记、文档…',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontSize: AppTextSize.body,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    if (constraints.maxWidth >= 360)
+                      const NotemarkKbd(label: 'Ctrl + Shift + F'),
+                  ],
                 ),
-                if (constraints.maxWidth >= 360)
-                  const NotemarkKbd(label: 'Ctrl + Shift + F'),
-              ],
+              ),
             ),
           ),
         );
@@ -559,7 +594,7 @@ class _QuickActionTileState extends State<_QuickActionTile> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final surfaces = context.surfaces;
+    final bool dark = theme.brightness == Brightness.dark;
     final labels = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -568,16 +603,17 @@ class _QuickActionTileState extends State<_QuickActionTile> {
           widget.action.label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.titleMedium?.copyWith(
+          style: theme.textTheme.bodyMedium?.copyWith(
             fontWeight: FontWeight.w600,
+            color: scheme.onSurface,
           ),
         ),
-        const SizedBox(height: AppSpacing.xs),
+        const SizedBox(height: 2),
         Text(
           widget.action.hint,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall?.copyWith(
+          style: theme.textTheme.labelSmall?.copyWith(
             color: scheme.onSurfaceVariant,
           ),
         ),
@@ -590,49 +626,32 @@ class _QuickActionTileState extends State<_QuickActionTile> {
         onTap: _activate,
         builder: (context, state) {
           final double t = state.focused ? 1 : state.hover;
-          return Transform.scale(
-            scale: AppMotion.reduced(context) ? 1 : 1 - 0.012 * state.press,
-            child: Container(
+          return Transform.translate(
+            offset: Offset(
+              0,
+              AppMotion.reduced(context) ? 0 : (state.press * 0.8 - t * 1.2),
+            ),
+            child: NotemarkLiquidGlass(
+              radius: AppRadius.lg,
+              elevation: t > 0.2
+                  ? NotemarkGlassElevation.raised
+                  : NotemarkGlassElevation.control,
+              intensity: 0.78 + t * 0.36,
+              blur: false,
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.lg,
-                vertical: AppSpacing.lg,
-              ),
-              decoration: BoxDecoration(
-                color: Color.lerp(
-                  surfaces.raised,
-                  surfaces.subtle,
-                  state.press,
-                ),
-                border: Border.all(
-                  color: state.focused
-                      ? scheme.primary
-                      : Color.lerp(
-                          theme.brightness == Brightness.light
-                              ? scheme.onSurface.withValues(alpha: 0.06)
-                              : Colors.transparent,
-                          scheme.onSurface.withValues(
-                            alpha: theme.brightness == Brightness.light
-                                ? 0.1
-                                : 0.09,
-                          ),
-                          t,
-                        )!,
-                ),
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                boxShadow: BoxShadow.lerpList(null, surfaces.cardShadow, t),
+                vertical: AppSpacing.md + 2,
               ),
               child: Row(
                 children: [
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: 36,
+                    height: 36,
                     decoration: BoxDecoration(
-                      color: Color.lerp(
-                        surfaces.subtle,
-                        scheme.primaryContainer,
-                        t,
+                      color: scheme.onSurface.withValues(
+                        alpha: (dark ? 0.05 : 0.04) + t * 0.035,
                       ),
-                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      borderRadius: BorderRadius.circular(AppRadius.sm + 2),
                     ),
                     child: _showProgress
                         ? const Center(
@@ -643,16 +662,28 @@ class _QuickActionTileState extends State<_QuickActionTile> {
                           )
                         : LucideIcon(
                             widget.action.icon,
-                            size: 19,
+                            size: 17,
                             color: Color.lerp(
+                              scheme.onSurfaceVariant,
                               scheme.onSurface,
-                              scheme.primary,
                               t,
                             ),
                           ),
                   ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(child: labels),
+                  AnimatedOpacity(
+                    opacity: t,
+                    duration: AppMotion.of(context, AppDuration.fast),
+                    child: Transform.translate(
+                      offset: Offset(-4 * (1 - t), 0),
+                      child: LucideIcon(
+                        'chevron-right',
+                        size: 14,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1014,36 +1045,37 @@ class _HomeCard extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
     final bool isLight = theme.brightness == Brightness.light;
-    return Container(
-      decoration: BoxDecoration(
-        color: context.surfaces.raised,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: isLight
-            ? Border.all(color: scheme.onSurface.withValues(alpha: 0.06))
-            : null,
-      ),
-      clipBehavior: Clip.antiAlias,
+    final Color lineColor = scheme.onSurface.withValues(
+      alpha: isLight ? 0.07 : 0.08,
+    );
+    return NotemarkLiquidGlass(
+      radius: AppRadius.lg,
+      elevation: NotemarkGlassElevation.raised,
+      intensity: 0.85,
+      blur: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Padding(
+          Container(
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: lineColor)),
+            ),
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.lg,
+              AppSpacing.xs,
               AppSpacing.sm,
-              AppSpacing.sm,
-              0,
+              AppSpacing.xs,
             ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(
-                minHeight: AppControlHeight.listRow,
+                minHeight: AppControlHeight.regular + 4,
               ),
               child: Row(
                 children: <Widget>[
                   Text(
                     title,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontSize: AppTextSize.cardTitle,
+                    style: theme.textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                       color: scheme.onSurface,
                     ),
@@ -1055,7 +1087,7 @@ class _HomeCard extends StatelessWidget {
                         subtitle!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
+                        style: theme.textTheme.labelSmall?.copyWith(
                           color: scheme.onSurfaceVariant,
                         ),
                       ),
@@ -1067,7 +1099,10 @@ class _HomeCard extends StatelessWidget {
               ),
             ),
           ),
-          child,
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xs),
+            child: child,
+          ),
         ],
       ),
     );
@@ -1145,15 +1180,50 @@ class _SummaryChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return TextButton.icon(
-      onPressed: onTap,
-      icon: icon,
-      label: NotemarkNumeric(
-        '$value $label',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
+    final scheme = theme.colorScheme;
+    final bool dark = theme.brightness == Brightness.dark;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadius.sm),
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.xs + 2,
+        ),
+        decoration: BoxDecoration(
+          color: dark ? context.surfaces.chrome : context.surfaces.raised,
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          border: Border.all(
+            color: dark
+                ? scheme.outlineVariant
+                : scheme.onSurface.withValues(alpha: 0.07),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            IconTheme(
+              data: IconThemeData(size: 14, color: scheme.onSurfaceVariant),
+              child: icon,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            NotemarkNumeric(
+              value,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1169,32 +1239,56 @@ class _EnvironmentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ExpansionTile(
-      title: Text('运行环境', style: Theme.of(context).textTheme.bodySmall),
-      leading: const LucideIcon('monitor', size: 16),
-      shape: const Border(),
-      dense: true,
-      children: <Widget>[
-        NotemarkKeyValueRow(
-          label: '版本',
-          value: dependencies.environment.appVersion,
-          mono: false,
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final bool dark = theme.brightness == Brightness.dark;
+    final RoundedRectangleBorder cardBorder = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      side: BorderSide(
+        color: dark
+            ? scheme.outlineVariant
+            : scheme.onSurface.withValues(alpha: 0.07),
+      ),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: dark ? context.surfaces.chrome : context.surfaces.raised,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: ExpansionTile(
+        title: Text(
+          '运行环境',
+          style: theme.textTheme.bodySmall?.copyWith(
+            fontWeight: FontWeight.w500,
+            color: scheme.onSurfaceVariant,
+          ),
         ),
-        NotemarkKeyValueRow(
-          label: '平台',
-          value: dependencies.environment.platformLabel,
-          mono: false,
-        ),
-        NotemarkKeyValueRow(
-          label: '激活空间',
-          value: spaceName ?? '—',
-          mono: false,
-        ),
-        NotemarkKeyValueRow(
-          label: '数据目录',
-          value: dependencies.environment.dataRoot,
-        ),
-      ],
+        leading: const LucideIcon('monitor', size: 15),
+        shape: cardBorder,
+        collapsedShape: cardBorder,
+        dense: true,
+        children: <Widget>[
+          NotemarkKeyValueRow(
+            label: '版本',
+            value: dependencies.environment.appVersion,
+            mono: false,
+          ),
+          NotemarkKeyValueRow(
+            label: '平台',
+            value: dependencies.environment.platformLabel,
+            mono: false,
+          ),
+          NotemarkKeyValueRow(
+            label: '激活空间',
+            value: spaceName ?? '—',
+            mono: false,
+          ),
+          NotemarkKeyValueRow(
+            label: '数据目录',
+            value: dependencies.environment.dataRoot,
+          ),
+        ],
+      ),
     );
   }
 }

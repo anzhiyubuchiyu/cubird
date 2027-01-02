@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'drag_isolation.dart';
 import 'icons.dart';
+import 'theme.dart';
 import 'tokens.dart';
 
 /// 标签页高亮视觉令牌：工作台标签条、文件标签条与页面分区 TabBar 的统一取值。
@@ -82,7 +83,133 @@ abstract final class AppTabStyle {
   }
 }
 
-/// 页面与对话框通用的扁平下划线标签栏，统一承载 Material [TabBar]。
+/// 方圆形（连续圆角）标签几何与配色令牌，工作台顶部标签与页面内 [NotemarkTabBar] 共用。
+///
+/// 四角完全对称，无液态玻璃高光、无底部外撇或下划线，保持克制扁平的桌面层次。
+abstract final class NotemarkSquircleTab {
+  /// 默认连续圆角半径，在 32–34px 高度下形成四角对称的方圆形轮廓。
+  static const double cornerRadius = AppRadius.workspaceTab * 2;
+
+  /// 构造四角完全对称的方圆形边框形状。
+  static OutlinedBorder shape({
+    double radius = cornerRadius,
+    BorderSide side = BorderSide.none,
+  }) => ContinuousRectangleBorder(
+    borderRadius: BorderRadius.circular(radius),
+    side: side,
+  );
+
+  /// 聚焦活动标签填充色。
+  static Color activeFill(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final bool dark = theme.brightness == Brightness.dark;
+    return dark
+        ? Color.alphaBlend(
+            theme.colorScheme.onSurface.withValues(alpha: 0.085),
+            context.surfaces.chrome,
+          )
+        : context.surfaces.raised;
+  }
+
+  /// 非聚焦活动标签填充色（用于未获焦分栏）。
+  static Color unfocusedActiveFill(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final bool dark = theme.brightness == Brightness.dark;
+    return Color.alphaBlend(
+      theme.colorScheme.onSurface.withValues(alpha: dark ? 0.045 : 0.04),
+      context.surfaces.chrome,
+    );
+  }
+
+  /// 非活动标签悬停填充色。
+  static Color hoverFill(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final bool dark = theme.brightness == Brightness.dark;
+    return theme.colorScheme.onSurface.withValues(alpha: dark ? 0.05 : 0.04);
+  }
+
+  /// 活动标签描边色。
+  static Color activeBorder(BuildContext context, {bool focused = true}) {
+    final ThemeData theme = Theme.of(context);
+    final bool dark = theme.brightness == Brightness.dark;
+    final double alpha = focused ? (dark ? 0.12 : 0.09) : (dark ? 0.06 : 0.05);
+    return theme.colorScheme.onSurface.withValues(alpha: alpha);
+  }
+
+  /// 构造方圆形标签的 [ShapeDecoration]。
+  static ShapeDecoration decoration({
+    required Color color,
+    Color? borderColor,
+    double borderWidth = 1.0,
+    double radius = cornerRadius,
+  }) => ShapeDecoration(
+    color: color,
+    shape: shape(
+      radius: radius,
+      side: borderColor == null
+          ? BorderSide.none
+          : BorderSide(color: borderColor, width: borderWidth),
+    ),
+  );
+}
+
+/// 供 Material [TabBar] 使用的方圆形活动标签装饰。
+class NotemarkSquircleTabIndicator extends Decoration {
+  const NotemarkSquircleTabIndicator({
+    required this.fillColor,
+    required this.borderColor,
+    this.verticalInset = 4,
+    this.horizontalInset = 2,
+    this.radius = NotemarkSquircleTab.cornerRadius,
+    this.strokeWidth = 1.0,
+  });
+
+  final Color fillColor;
+  final Color borderColor;
+  final double verticalInset;
+  final double horizontalInset;
+  final double radius;
+  final double strokeWidth;
+
+  @override
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
+      _NotemarkSquircleTabBoxPainter(this, onChanged);
+}
+
+class _NotemarkSquircleTabBoxPainter extends BoxPainter {
+  _NotemarkSquircleTabBoxPainter(this.decoration, super.onChanged);
+
+  final NotemarkSquircleTabIndicator decoration;
+
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
+    final Size? size = configuration.size;
+    if (size == null || size.isEmpty) return;
+    final double h = decoration.horizontalInset;
+    final double v = decoration.verticalInset;
+    final Rect rect = Rect.fromLTWH(
+      offset.dx + h,
+      offset.dy + v,
+      (size.width - h * 2).clamp(0.0, size.width),
+      (size.height - v * 2).clamp(0.0, size.height),
+    );
+    if (rect.width <= 0 || rect.height <= 0) return;
+    final OutlinedBorder border = NotemarkSquircleTab.shape(
+      radius: decoration.radius,
+      side: BorderSide(
+        color: decoration.borderColor,
+        width: decoration.strokeWidth,
+      ),
+    );
+    canvas.drawPath(
+      border.getOuterPath(rect),
+      Paint()..color = decoration.fillColor,
+    );
+    border.paint(canvas, rect);
+  }
+}
+
+/// 页面与对话框通用的方圆形标签栏，与工作台顶部标签共用 [NotemarkSquircleTab]。
 class NotemarkTabBar extends StatelessWidget {
   const NotemarkTabBar({
     super.key,
@@ -122,44 +249,57 @@ class NotemarkTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final bool isLight = scheme.brightness == Brightness.light;
-    return Container(
-      padding: padding,
-      decoration: showDivider
-          ? BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: scheme.onSurface.withValues(
-                    alpha: isLight ? 0.07 : 0.06,
-                  ),
-                ),
-              ),
-            )
-          : null,
-      child: TabBar(
-        controller: controller,
-        isScrollable: isScrollable,
-        tabAlignment:
-            tabAlignment ??
-            (isScrollable ? TabAlignment.start : TabAlignment.fill),
-        dividerColor: Colors.transparent,
-        indicatorColor: scheme.primary,
-        indicatorWeight: AppTabStyle.indicatorWidth,
-        indicatorSize: TabBarIndicatorSize.label,
-        labelColor: scheme.primary,
-        unselectedLabelColor: scheme.onSurfaceVariant,
-        labelStyle: const TextStyle(
-          fontSize: AppTextSize.body,
-          fontWeight: FontWeight.w600,
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final bool dark = theme.brightness == Brightness.dark;
+    final Color hairline = scheme.onSurface.withValues(
+      alpha: dark ? 0.10 : 0.09,
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: context.surfaces.chrome,
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(AppRadius.sm),
         ),
-        unselectedLabelStyle: const TextStyle(fontSize: AppTextSize.body),
-        labelPadding:
-            labelPadding ??
-            (isScrollable
-                ? const EdgeInsets.symmetric(horizontal: AppSpacing.lg)
-                : null),
-        tabs: tabs,
+        border: showDivider ? Border(bottom: BorderSide(color: hairline)) : null,
+      ),
+      child: Padding(
+        padding:
+            padding ?? const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+        child: TabBar(
+          controller: controller,
+          isScrollable: isScrollable,
+          tabAlignment:
+              tabAlignment ??
+              (isScrollable ? TabAlignment.start : TabAlignment.fill),
+          dividerColor: Colors.transparent,
+          indicatorColor: scheme.primary,
+          indicatorWeight: AppTabStyle.indicatorWidth,
+          indicatorSize: TabBarIndicatorSize.tab,
+          indicator: NotemarkSquircleTabIndicator(
+            fillColor: NotemarkSquircleTab.activeFill(context),
+            borderColor: NotemarkSquircleTab.activeBorder(context),
+            verticalInset: 4,
+            horizontalInset: 2,
+          ),
+          splashBorderRadius: BorderRadius.circular(AppRadius.workspaceTab),
+          labelColor: scheme.primary,
+          unselectedLabelColor: scheme.onSurfaceVariant,
+          labelStyle: const TextStyle(
+            fontSize: AppTextSize.body,
+            fontWeight: FontWeight.w600,
+          ),
+          unselectedLabelStyle: const TextStyle(
+            fontSize: AppTextSize.body,
+            fontWeight: FontWeight.w400,
+          ),
+          labelPadding:
+              labelPadding ??
+              (isScrollable
+                  ? const EdgeInsets.symmetric(horizontal: AppSpacing.md + 2)
+                  : null),
+          tabs: tabs,
+        ),
       ),
     );
   }

@@ -40,4 +40,16 @@ class SqliteAssistantPreferencesRepository implements AssistantPreferencesPort {
       <Object?>[key],
     );
   }
+
+  /// 读取全部助手非密钥偏好键值。
+  Map<String, String> readAll() {
+    final rows = _database.select(
+      'SELECT preference_key, payload FROM assistant_preferences',
+    );
+    return <String, String>{
+      for (final row in rows)
+        if (row['preference_key'] is String && row['payload'] is String)
+          row['preference_key'] as String: row['payload'] as String,
+    };
+  }
 }

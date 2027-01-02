@@ -1662,6 +1662,107 @@ void main() {
       isNot(contains(todosId)),
     );
   });
+
+  testWidgets('活动栏常驻列表面板切换按钮，且支持 Ctrl+B 快捷键', (WidgetTester tester) async {
+    final ProviderContainer container = await pumpApp(tester);
+    final Finder toggle = find.byKey(
+      const ValueKey<String>('desktop-activity-toggle-panel'),
+    );
+    expect(toggle, findsOneWidget);
+    expect(container.read(desktopSidebarExpandedProvider), isTrue);
+
+    await tester.tap(toggle);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(container.read(desktopSidebarExpandedProvider), isFalse);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(container.read(desktopSidebarExpandedProvider), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('命令面板支持上下键切换高亮并打开页面', (WidgetTester tester) async {
+    final ProviderContainer container = await pumpApp(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+
+    expect(find.text('↑ ↓'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    // 第二项为 AGENT（首项工作台之后）。
+    expect(
+      container.read(desktopNavigationSectionProvider),
+      AppRoutes.conversations,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('点击标签分组头可折叠与展开分组', (WidgetTester tester) async {
+    final ProviderContainer container = await pumpApp(tester);
+    final WorkbenchTabsController tabs = container.read(
+      workbenchTabsProvider.notifier,
+    );
+    tabs.openPath(AppRoutes.todos);
+    tabs.openPath(AppRoutes.search);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    final WorkbenchSession session = container.read(workbenchTabsProvider);
+    final String todosId = session.columns.single.tabs
+        .firstWhere((WorkbenchTab t) => t.path == AppRoutes.todos)
+        .id;
+    final String searchId = session.columns.single.tabs
+        .firstWhere((WorkbenchTab t) => t.path == AppRoutes.search)
+        .id;
+    tabs.createGroup(<String>[todosId, searchId], name: '工作组');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // 点击分组名称文本本身即可折叠。
+    await tester.tap(find.text('工作组'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(container.read(workbenchTabsProvider).groups.single.collapsed, isTrue);
+
+    await tester.tap(find.text('工作组'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(
+      container.read(workbenchTabsProvider).groups.single.collapsed,
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('空分栏提供搜索打开按钮，已有工作台时不重复显示打开工作台', (WidgetTester tester) async {
+    final ProviderContainer container = await pumpApp(tester);
+    final String sourceId = container
+        .read(workbenchTabsProvider)
+        .columns
+        .single
+        .id;
+    expect(
+      container
+          .read(workbenchTabsProvider.notifier)
+          .splitColumnToNewColumn(sourceId),
+      isTrue,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('搜索打开'), findsOneWidget);
+    expect(find.text('打开工作台'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _DirtyDocumentEditor extends DocumentEditorController {

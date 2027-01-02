@@ -43,6 +43,12 @@ void main() {
       'memory_distill_state',
       'memory_fts',
       'memory_fts_trigram',
+      'sync_apply_guard',
+      'sync_meta',
+      'sync_outbox',
+      'sync_row_versions',
+      'sync_conflicts',
+      'sync_blob_queue',
     ]) {
       expect(tables, contains(table), reason: '缺少表 $table');
     }

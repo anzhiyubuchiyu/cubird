@@ -7,6 +7,7 @@ import 'package:notemark_design_system/notemark_design_system.dart';
 
 import '../remote_files/remote_files_launch.dart';
 import '../remote_files/remote_files_providers.dart';
+import 'terminal_kind.dart';
 import 'terminal_launch.dart';
 import 'terminal_page_session_list.dart';
 import 'terminal_providers.dart';
@@ -35,11 +36,11 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final ColorScheme scheme = theme.colorScheme;
     final TerminalSessionsState sessions = ref.watch(terminalSessionsProvider);
     final TerminalSession? active = sessions.active;
+    final Color terminalCanvas = TerminalPalette.of(context).defaultBackground;
     return ColoredBox(
-      color: scheme.surfaceContainerLowest,
+      color: terminalCanvas,
       child: active == null
           ? _buildEmptyState(theme)
           : _buildMain(active, sessions),
@@ -119,21 +120,264 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
             ),
           ),
         ),
+        _TerminalStatusBar(session: active),
       ],
     );
   }
 
   Widget _buildEmptyState(ThemeData theme) {
-    return NotemarkEmptyState(
-      icon: const LucideIcon('terminal'),
-      title: '还没有终端',
-      message: '从左侧新建终端或在已保存的连接里选一台主机；也可在这里选择一种终端类型开始。',
-      action: FilledButton.icon(
-        key: _emptyStateAnchor,
-        onPressed: _newTerminal,
-        icon: const LucideIcon('plus', size: 16),
-        label: const Text('新建终端'),
+    final ColorScheme scheme = theme.colorScheme;
+    final bool dark = theme.brightness == Brightness.dark;
+    final List<({TerminalKind kind, String label, String hint})> quickKinds =
+        <({TerminalKind kind, String label, String hint})>[
+          (
+            kind: TerminalKind.windowsPowerShell,
+            label: 'PowerShell',
+            hint: '默认本地终端',
+          ),
+          (
+            kind: TerminalKind.commandPrompt,
+            label: 'CMD',
+            hint: '经典命令提示符',
+          ),
+          (kind: TerminalKind.wsl, label: 'WSL', hint: 'Linux 子系统'),
+          (kind: TerminalKind.ssh, label: 'SSH 连接', hint: '管理远程主机'),
+        ];
+    final Color hairline = scheme.onSurface.withValues(
+      alpha: dark ? 0.09 : 0.08,
+    );
+    return ColoredBox(
+      color: TerminalPalette.of(context).defaultBackground,
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppSpacing.xxl),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: NotemarkReveal(
+              child: NotemarkLiquidGlass(
+                radius: AppRadius.lg,
+                elevation: NotemarkGlassElevation.floating,
+                blur: false,
+                intensity: 0.95,
+                padding: const EdgeInsets.all(AppSpacing.xxl),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: NotemarkLiquidGlass(
+                        radius: AppRadius.md,
+                        elevation: NotemarkGlassElevation.control,
+                        blur: false,
+                        intensity: 0.95,
+                        child: Center(
+                          child: LucideIcon(
+                            'terminal',
+                            size: 20,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    Text(
+                      '还没有终端',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      '从左侧选择已有会话或已保存主机，\n也可以直接启动常用终端。',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        height: 1.65,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xl),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        boxShadow: <BoxShadow>[
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: dark ? 0.42 : 0.16,
+                            ),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                            spreadRadius: -2,
+                          ),
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: dark ? 0.28 : 0.08,
+                            ),
+                            blurRadius: 3,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                      child: FilledButton.icon(
+                        key: _emptyStateAnchor,
+                        onPressed: _newTerminal,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: scheme.onSurface,
+                          foregroundColor: context.surfaces.canvas,
+                          minimumSize: const Size(0, 36),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const LucideIcon('plus', size: 15),
+                        label: const Text('新建终端'),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xl),
+                    Divider(height: 1, color: hairline),
+                    const SizedBox(height: AppSpacing.lg),
+                    LayoutBuilder(
+                      builder:
+                          (BuildContext context, BoxConstraints constraints) {
+                            const double gap = AppSpacing.sm;
+                            final int cols = constraints.maxWidth >= 340
+                                ? 2
+                                : 1;
+                            final double tileWidth =
+                                (constraints.maxWidth - gap * (cols - 1)) /
+                                cols;
+                            return Wrap(
+                              spacing: gap,
+                              runSpacing: gap,
+                              children: <Widget>[
+                                for (final item in quickKinds)
+                                  SizedBox(
+                                    width: tileWidth,
+                                    child: _QuickTerminalChip(
+                                      kind: item.kind,
+                                      label: item.label,
+                                      hint: item.hint,
+                                      onTap: () => unawaited(
+                                        TerminalLaunch.openKind(
+                                          context,
+                                          ref,
+                                          item.kind,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
+    );
+  }
+}
+
+class _QuickTerminalChip extends StatelessWidget {
+  const _QuickTerminalChip({
+    required this.kind,
+    required this.label,
+    required this.hint,
+    required this.onTap,
+  });
+
+  final TerminalKind kind;
+  final String label;
+  final String hint;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final bool dark = theme.brightness == Brightness.dark;
+    return NotemarkInteractive(
+      onTap: onTap,
+      builder: (BuildContext context, NotemarkInteractionState state) {
+        final double t = state.focused ? 1 : state.hover;
+        return Transform.translate(
+          offset: Offset(0, -1.0 * t),
+          child: NotemarkLiquidGlass(
+            radius: AppRadius.sm + 2,
+            elevation: t > 0.2
+                ? NotemarkGlassElevation.raised
+                : NotemarkGlassElevation.control,
+            blur: false,
+            intensity: 0.72 + t * 0.35,
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm + 2,
+            ),
+            child: Row(
+              children: <Widget>[
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: scheme.onSurface.withValues(
+                      alpha: (dark ? 0.06 : 0.05) + t * 0.03,
+                    ),
+                    borderRadius: BorderRadius.circular(AppRadius.xs),
+                  ),
+                  alignment: Alignment.center,
+                  child: LucideIcon(
+                    kind.icon,
+                    size: 13,
+                    color: Color.lerp(
+                      scheme.onSurfaceVariant,
+                      scheme.onSurface,
+                      t,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm + 2),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        hint,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                AnimatedOpacity(
+                  opacity: t,
+                  duration: AppMotion.of(context, AppDuration.fast),
+                  child: LucideIcon(
+                    'chevron-right',
+                    size: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -163,16 +407,18 @@ class _SessionToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
+    final bool dark = theme.brightness == Brightness.dark;
     // 重连优先于退出状态：断线时 ssh 已经退出，但用户看到的关键信息是
     // 「正在第几次重连」，否则会以为终端再也起不来了。
     final TerminalReconnectState reconnect = session.reconnectState;
+    final Color runningTone = AppToneColor.of(AppTone.green, theme.brightness);
     final Color tone = reconnect.phase == TerminalReconnectPhase.failed
         ? scheme.error
         : switch (reconnect.phase) {
             TerminalReconnectPhase.waiting ||
             TerminalReconnectPhase.connecting => scheme.tertiary,
             _ => switch (session.status) {
-              TerminalSessionStatus.running => AppPalette.darkSuccess,
+              TerminalSessionStatus.running => runningTone,
               TerminalSessionStatus.failed => scheme.error,
               TerminalSessionStatus.starting => scheme.tertiary,
               TerminalSessionStatus.exited => scheme.onSurfaceVariant,
@@ -190,14 +436,22 @@ class _SessionToolbar extends StatelessWidget {
           session.exitCode == null ? '已退出' : '已退出 · 代码 ${session.exitCode}',
       },
     };
-    final owner = session.agentControlled
-        ? 'AI 控制 · 只读'
+    final bool isExternal =
+        session.isAgentOwned && session.externalClientName.isNotEmpty;
+    final String owner = session.agentControlled
+        ? (isExternal
+              ? '外部 · ${session.externalClientName} · 只读'
+              : 'AI 控制 · 只读')
         : session.isAgentOwned
-        ? '用户控制 · AI 可查看'
+        ? (isExternal
+              ? '用户控制 · 外部 · ${session.externalClientName} 可查看'
+              : '用户控制 · AI 可查看')
         : session.origin == TerminalOrigin.agent
         ? '用户独立控制'
         : '';
-    final label = owner.isEmpty ? statusLabel : '$statusLabel · $owner';
+    final String tooltipLabel = owner.isEmpty
+        ? statusLabel
+        : '$statusLabel · $owner';
     return Container(
       height: 42,
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
@@ -205,11 +459,9 @@ class _SessionToolbar extends StatelessWidget {
         color: context.surfaces.chrome,
         border: Border(
           bottom: BorderSide(
-            color: Theme.of(context).colorScheme.onSurface.withValues(
-              alpha: Theme.of(context).brightness == Brightness.light
-                  ? 0.07
-                  : 0.06,
-            ),
+            color: dark
+                ? scheme.outlineVariant
+                : scheme.onSurface.withValues(alpha: 0.07),
           ),
         ),
       ),
@@ -223,19 +475,36 @@ class _SessionToolbar extends StatelessWidget {
               if (compact)
                 Expanded(
                   child: Tooltip(
-                    message: '${session.title} · $label',
-                    child: Text(
-                      owner.isEmpty ? statusLabel : owner,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(color: tone),
+                    message: '${session.title} · $tooltipLabel',
+                    child: Row(
+                      children: <Widget>[
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: tone,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs + 2),
+                        Expanded(
+                          child: Text(
+                            owner.isEmpty ? statusLabel : owner,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: tone,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 )
               else ...[
                 LucideIcon(
                   session.kind.icon,
-                  size: 16,
+                  size: 14,
                   color: scheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: AppSpacing.sm),
@@ -244,56 +513,123 @@ class _SessionToolbar extends StatelessWidget {
                     session.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
+                    style: theme.textTheme.bodySmall?.copyWith(
                       fontWeight: FontWeight.w600,
                       color: scheme.onSurface,
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Flexible(
-                  child: Text(
-                    session.subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontFamily: NotemarkTheme.monoFont,
-                      fontFamilyFallback: NotemarkTheme.monoFallback,
+                if (session.subtitle.isNotEmpty) ...<Widget>[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xs + 2,
+                    ),
+                    child: Text(
+                      '/',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.45),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
+                  Flexible(
+                    child: Text(
+                      session.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontFamily: NotemarkTheme.monoFont,
+                        fontFamilyFallback: NotemarkTheme.monoFallback,
+                        fontFeatures: const <FontFeature>[
+                          FontFeature.tabularFigures(),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: AppSpacing.md),
                 NotemarkFadeSwitcher(
                   alignment: Alignment.centerLeft,
                   slideOffset: 0.08,
                   child: KeyedSubtree(
-                    key: ValueKey<String>(label),
-                    child: NotemarkPill(
-                      label: label,
-                      tone: tone,
-                      toned: true,
-                      icon: const LucideIcon('circle'),
+                    key: ValueKey<String>(statusLabel),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        NotemarkStatusDot(color: tone, size: 6),
+                        const SizedBox(width: AppSpacing.xs + 2),
+                        Text(
+                          statusLabel,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontFeatures: const <FontFeature>[
+                              FontFeature.tabularFigures(),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
+                if (owner.isNotEmpty) ...<Widget>[
+                  const SizedBox(width: AppSpacing.sm),
+                  Flexible(
+                    child: NotemarkPill(
+                      label: owner,
+                      tone: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
                 const Spacer(),
               ],
               if (session.agentControlled &&
                   (!session.hasEnded || session.isSsh))
                 Tooltip(
-                  message: '接管后程序继续运行，AI 仍可查看屏幕。可随时断开 AI 关联。',
-                  child: FilledButton(
-                    key: const ValueKey<String>('terminal-take-over'),
-                    onPressed: session.markUserControl,
-                    child: const Text('接管'),
+                  message: isExternal
+                      ? '接管后程序继续运行，外部客户端「${session.externalClientName}」仍可查看屏幕。可随时断开关联。'
+                      : '接管后程序继续运行，AI 仍可查看屏幕。可随时断开 AI 关联。',
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: dark ? 0.36 : 0.14,
+                          ),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                          spreadRadius: -2,
+                        ),
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: dark ? 0.22 : 0.06,
+                          ),
+                          blurRadius: 2,
+                          offset: const Offset(0, 1),
+                        ),
+                      ],
+                    ),
+                    child: FilledButton(
+                      key: const ValueKey<String>('terminal-take-over'),
+                      onPressed: session.markUserControl,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: scheme.onSurface,
+                        foregroundColor: context.surfaces.canvas,
+                        minimumSize: const Size(0, AppControlHeight.small),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                        ),
+                      ),
+                      child: const Text('接管'),
+                    ),
                   ),
                 ),
               if (session.userControlled && session.isAgentOwned)
                 IconButton(
-                  tooltip: '断开 AI 关联',
+                  tooltip: isExternal ? '断开外部客户端关联' : '断开 AI 关联',
                   onPressed: session.releaseToUser,
-                  icon: const LucideIcon('unlink', size: 16),
+                  icon: const LucideIcon('unlink', size: 15),
                 ),
               if (session.userControlled &&
                   session.isSsh &&
@@ -310,12 +646,12 @@ class _SessionToolbar extends StatelessWidget {
                   key: const ValueKey<String>('terminal-remote-files'),
                   tooltip: '远程文件',
                   onPressed: onFiles,
-                  icon: const LucideIcon('folder-open', size: 16),
+                  icon: const LucideIcon('folder-open', size: 15),
                 ),
               if (session.userControlled)
                 PopupMenuButton<Object>(
                   tooltip: compact ? '终端操作' : '输入法与剪贴板',
-                  icon: LucideIcon(compact ? 'ellipsis' : 'keyboard', size: 16),
+                  icon: LucideIcon(compact ? 'ellipsis' : 'keyboard', size: 15),
                   onSelected: (value) {
                     if (value is _SessionAction) {
                       switch (value) {
@@ -370,21 +706,30 @@ class _SessionToolbar extends StatelessWidget {
                 IconButton(
                   tooltip: '清空屏幕',
                   onPressed: onClear,
-                  icon: const LucideIcon('eraser', size: 16),
+                  icon: const LucideIcon('eraser', size: 15),
                 ),
               if (!compact || session.agentControlled)
                 IconButton(
                   tooltip: '复制全部输出',
                   onPressed: () => onCopyAll(),
-                  icon: const LucideIcon('copy', size: 16),
+                  icon: const LucideIcon('copy', size: 15),
                 ),
               if ((!compact && session.userControlled) ||
-                  (session.agentControlled && session.hasEnded))
+                  (session.agentControlled && session.hasEnded)) ...<Widget>[
+                Container(
+                  width: 1,
+                  height: 16,
+                  margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+                  color: dark
+                      ? scheme.outlineVariant
+                      : scheme.onSurface.withValues(alpha: 0.08),
+                ),
                 IconButton(
                   tooltip: '关闭会话',
                   onPressed: onClose,
-                  icon: const LucideIcon('x', size: 16),
+                  icon: const LucideIcon('x', size: 15),
                 ),
+              ],
             ],
           );
         },
@@ -446,5 +791,111 @@ class _ActiveSessionFadeState extends State<_ActiveSessionFade>
   @override
   Widget build(BuildContext context) {
     return FadeTransition(opacity: _curve, child: widget.child);
+  }
+}
+
+/// 终端底部的 IDE 状态栏：实时网格尺寸、编码、输入法模式与只读/交互状态。
+class _TerminalStatusBar extends StatelessWidget {
+  const _TerminalStatusBar({required this.session});
+
+  final TerminalSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final bool dark = theme.brightness == Brightness.dark;
+    final TerminalReconnectState reconnect = session.reconnectState;
+    final Color statusTone = reconnect.phase == TerminalReconnectPhase.failed
+        ? scheme.error
+        : switch (reconnect.phase) {
+            TerminalReconnectPhase.waiting ||
+            TerminalReconnectPhase.connecting => scheme.tertiary,
+            _ => switch (session.status) {
+              TerminalSessionStatus.running => AppToneColor.of(
+                AppTone.green,
+                theme.brightness,
+              ),
+              TerminalSessionStatus.failed => scheme.error,
+              TerminalSessionStatus.starting => scheme.tertiary,
+              TerminalSessionStatus.exited => scheme.onSurfaceVariant,
+            },
+          };
+    final TextStyle itemStyle =
+        (theme.textTheme.labelSmall ?? const TextStyle()).copyWith(
+          color: scheme.onSurfaceVariant,
+          fontFamily: NotemarkTheme.monoFont,
+          fontFamilyFallback: NotemarkTheme.monoFallback,
+          fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+        );
+    final Widget sep = Container(
+      width: 1,
+      height: 11,
+      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+      color: dark
+          ? scheme.outlineVariant
+          : scheme.onSurface.withValues(alpha: 0.1),
+    );
+    return Container(
+      height: AppControlHeight.statusBar,
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+      decoration: BoxDecoration(
+        color: context.surfaces.chrome,
+        border: Border(
+          top: BorderSide(
+            color: dark
+                ? scheme.outlineVariant
+                : scheme.onSurface.withValues(alpha: 0.07),
+          ),
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final bool compact = constraints.maxWidth < 460;
+          final bool wide = constraints.maxWidth >= 680;
+          return Row(
+            children: <Widget>[
+              NotemarkStatusDot(color: statusTone, size: 5.5),
+              const SizedBox(width: AppSpacing.xs + 2),
+              Flexible(
+                child: Text(
+                  session.kind.defaultTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: itemStyle,
+                ),
+              ),
+              if (!compact) ...<Widget>[
+                sep,
+                Text(
+                  session.agentControlled ? '只读观察' : '交互输入',
+                  style: itemStyle.copyWith(
+                    color: session.agentControlled
+                        ? scheme.tertiary
+                        : scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              const Spacer(),
+              if (wide) ...<Widget>[
+                Text(
+                  session.imeMode.label,
+                  style: itemStyle,
+                ),
+                sep,
+                Text(
+                  session.allowClipboardWrite ? '剪贴板可写' : '剪贴板只读',
+                  style: itemStyle,
+                ),
+                sep,
+              ],
+              Text('UTF-8', style: itemStyle),
+              sep,
+              Text('${session.columns} × ${session.lines}', style: itemStyle),
+            ],
+          );
+        },
+      ),
+    );
   }
 }

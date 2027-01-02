@@ -200,10 +200,9 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
 
   void _activateTab(WorkbenchTab tab) {
     ref.read(workbenchTabsProvider.notifier).activateTab(tab.id);
-    // 终端与远程文件标签激活时左侧栏跟随到各自入口；其它内容标签不驱动
-    // 左侧导航域。
     if (tab.kind == WorkbenchTabKind.terminal ||
-        tab.kind == WorkbenchTabKind.remoteFiles) {
+        tab.kind == WorkbenchTabKind.remoteFiles ||
+        tab.kind == WorkbenchTabKind.assistant) {
       ref
           .read(desktopNavigationSectionProvider.notifier)
           .select(DesktopDestinations.sectionFor(tab.path));
@@ -291,86 +290,66 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       currentPath: path,
       onOpenCommandPalette: _openCommandPalette,
     );
-    final Widget navigation = Stack(
-      fit: StackFit.expand,
-      children: <Widget>[
-        // 非当前面板停掉 ticker：隐藏的列表与加载动画不应持续调度帧。
-        NotemarkRetainedPage(
-          visible: navigationPane == AppRoutes.conversations,
-          child: AssistantNavigationPane(
-            selectedConversationId:
-                activeTab?.kind == WorkbenchTabKind.assistant &&
-                    Uri.parse(activeTab!.path).pathSegments.length > 1
-                ? Uri.parse(activeTab.path).pathSegments[1]
-                : null,
-            onOpenConversation: (String id) =>
-                context.go(AppRoutes.assistantConversation(id)),
-            onOpenGraph: () {
-              ref
-                  .read(desktopNavigationSectionProvider.notifier)
-                  .select(AppRoutes.assistantMemoryGraph);
-              context.go(AppRoutes.assistantMemoryGraph);
-            },
-            onOpenRecent: () {
-              ref
-                  .read(desktopNavigationSectionProvider.notifier)
-                  .select(AppRoutes.recentNotes);
-              context.go(AppRoutes.recentNotes);
-            },
-            onOpenMessages: () {
-              ref
-                  .read(desktopNavigationSectionProvider.notifier)
-                  .select(AppRoutes.recentMessages);
-              context.go(AppRoutes.recentMessages);
-            },
-          ),
+    final Widget navigation = _NavigationCrossfade(
+      activeKey: navigationPane,
+      children: <String, Widget>{
+        AppRoutes.conversations: AssistantNavigationPane(
+          selectedConversationId:
+              activeTab?.kind == WorkbenchTabKind.assistant &&
+                  Uri.parse(activeTab!.path).pathSegments.length > 1
+              ? Uri.parse(activeTab.path).pathSegments[1]
+              : null,
+          onOpenConversation: (String id) =>
+              context.go(AppRoutes.assistantConversation(id)),
+          onOpenGraph: () {
+            ref
+                .read(desktopNavigationSectionProvider.notifier)
+                .select(AppRoutes.assistantMemoryGraph);
+            context.go(AppRoutes.assistantMemoryGraph);
+          },
+          onOpenRecent: () {
+            ref
+                .read(desktopNavigationSectionProvider.notifier)
+                .select(AppRoutes.recentNotes);
+            context.go(AppRoutes.recentNotes);
+          },
+          onOpenMessages: () {
+            ref
+                .read(desktopNavigationSectionProvider.notifier)
+                .select(AppRoutes.recentMessages);
+            context.go(AppRoutes.recentMessages);
+          },
         ),
         // 知识库与笔记各自保留列表状态：搜索词、面包屑互不串扰。
-        NotemarkRetainedPage(
-          visible: navigationPane == AppRoutes.documents,
-          child: DocumentsPage(
-            compact: true,
-            initialKind: ContentKind.document,
-            selectedDocumentId: activeTab == null
-                ? null
-                : documentIdForTab(activeTab),
-          ),
+        AppRoutes.documents: DocumentsPage(
+          compact: true,
+          initialKind: ContentKind.document,
+          selectedDocumentId: activeTab == null
+              ? null
+              : documentIdForTab(activeTab),
         ),
-        NotemarkRetainedPage(
-          visible: navigationPane == AppRoutes.notes,
-          child: DocumentsPage(
-            compact: true,
-            initialKind: ContentKind.note,
-            selectedDocumentId: activeTab == null
-                ? null
-                : documentIdForTab(activeTab),
-          ),
+        AppRoutes.notes: DocumentsPage(
+          compact: true,
+          initialKind: ContentKind.note,
+          selectedDocumentId: activeTab == null
+              ? null
+              : documentIdForTab(activeTab),
         ),
-        NotemarkRetainedPage(
-          visible: navigationPane == AppRoutes.todos,
-          child: const TodosPage(compact: true),
-        ),
-        NotemarkRetainedPage(
-          visible: navigationPane == AppRoutes.files,
-          child: const FilesPage(compact: true),
-        ),
+        AppRoutes.todos: const TodosPage(compact: true),
+        AppRoutes.files: const FilesPage(compact: true),
         // 终端与远程文件的列表常驻：切走再切回不重建，会话与连接状态都在
         // 全局 provider 里，面板只负责选会话、选连接与新建。
-        NotemarkRetainedPage(
-          visible: navigationPane == AppRoutes.terminal,
-          child: const TerminalNavigationPane(),
-        ),
-        NotemarkRetainedPage(
-          visible: navigationPane == AppRoutes.remoteFiles,
-          child: const RemoteFilesNavigationPane(),
-        ),
-      ],
+        AppRoutes.terminal: const TerminalNavigationPane(),
+        AppRoutes.remoteFiles: const RemoteFilesNavigationPane(),
+      },
     );
 
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.keyK, control: true):
             _openCommandPalette,
+        const SingleActivator(LogicalKeyboardKey.keyB, control: true): () =>
+            ref.read(desktopActivityBarProvider.notifier).togglePanel(),
         const SingleActivator(
           LogicalKeyboardKey.keyF,
           control: true,
@@ -658,6 +637,158 @@ class _NavigationPanelSlotState extends State<_NavigationPanelSlot> {
   }
 }
 
+/// 左侧二级导航切换容器：所有面板常驻保留状态，切换时新旧面板交叉淡入。
+class _NavigationCrossfade extends StatefulWidget {
+  const _NavigationCrossfade({required this.activeKey, required this.children});
+
+  final String activeKey;
+  final Map<String, Widget> children;
+
+  @override
+  State<_NavigationCrossfade> createState() => _NavigationCrossfadeState();
+}
+
+class _NavigationCrossfadeState extends State<_NavigationCrossfade>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: AppDuration.fast,
+    value: 1,
+  );
+  late final CurvedAnimation _curve = CurvedAnimation(
+    parent: _controller,
+    curve: AppDuration.easeEnter,
+  );
+  String? _outgoingKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addStatusListener((AnimationStatus status) {
+      if (status != AnimationStatus.completed || _outgoingKey == null) return;
+      setState(() => _outgoingKey = null);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (AppMotion.reduced(context)) {
+      _controller
+        ..stop()
+        ..duration = Duration.zero
+        ..value = 1;
+      _outgoingKey = null;
+    } else if (_controller.duration == Duration.zero) {
+      _controller.duration = AppDuration.fast;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _NavigationCrossfade oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activeKey == widget.activeKey) return;
+    if (AppMotion.reduced(context) ||
+        !widget.children.containsKey(oldWidget.activeKey)) {
+      _outgoingKey = null;
+      _controller.value = 1;
+      return;
+    }
+    _outgoingKey = oldWidget.activeKey;
+    _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<MapEntry<String, Widget>> entries = widget.children.entries
+        .toList(growable: false);
+    final int activeIndex = entries.indexWhere(
+      (MapEntry<String, Widget> e) => e.key == widget.activeKey,
+    );
+    final int outgoingIndex = _outgoingKey == null
+        ? -1
+        : entries.indexWhere(
+            (MapEntry<String, Widget> e) => e.key == _outgoingKey,
+          );
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        for (int index = 0; index < entries.length; index++)
+          _buildPane(
+            entry: entries[index],
+            active: index == activeIndex,
+            outgoing: index == outgoingIndex && index != activeIndex,
+            fadeIncoming:
+                index == activeIndex &&
+                outgoingIndex >= 0 &&
+                index > outgoingIndex,
+            fadeOutgoing:
+                index == outgoingIndex &&
+                activeIndex >= 0 &&
+                index > activeIndex,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPane({
+    required MapEntry<String, Widget> entry,
+    required bool active,
+    required bool outgoing,
+    required bool fadeIncoming,
+    required bool fadeOutgoing,
+  }) {
+    final Animation<double> opacity = fadeIncoming
+        ? _curve
+        : fadeOutgoing
+        ? ReverseAnimation(_curve)
+        : const AlwaysStoppedAnimation<double>(1);
+    return KeyedSubtree(
+      key: ValueKey<String>('nav-pane-${entry.key}'),
+      child: NotemarkRetainedPage(
+        visible: active || outgoing,
+        child: FadeTransition(
+          opacity: opacity,
+          child: IgnorePointer(
+            ignoring: !active,
+            child: ExcludeSemantics(
+              excluding: !active,
+              child: ExcludeFocus(
+                excluding: !active,
+                child: NotemarkDropAcceptance(
+                  accepted: active,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: context.surfaces.chrome,
+                      border: Border(
+                        right: BorderSide(
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? Theme.of(context).colorScheme.outlineVariant
+                              : Theme.of(
+                                  context,
+                                ).colorScheme.onSurface.withValues(alpha: 0.07),
+                        ),
+                      ),
+                    ),
+                    child: entry.value,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 面板收起收尾：宽度动画结束后再把内容移出绘制、语义与命中。
 ///
 /// 收起过程中内容跟随裁剪区一起消失，动画结束后转成 [Offstage]，
@@ -754,19 +885,24 @@ class _Sidebar extends ConsumerWidget {
       context.go(route);
     }
 
+    final ThemeData theme = Theme.of(context);
+    final bool dark = theme.brightness == Brightness.dark;
+    final Color railBackground =
+        context.themeProfile?.color(
+          theme.brightness,
+          'titleBar',
+          dark ? AppPalette.darkTitleBar : context.surfaces.chrome,
+        ) ??
+        (dark ? AppPalette.darkTitleBar : context.surfaces.chrome);
     return AnimatedContainer(
       key: const ValueKey<String>('desktop-sidebar'),
       duration: AppDuration.fast,
       width: AppLayout.sidebarCollapsed,
       decoration: BoxDecoration(
-        color: context.surfaces.chrome,
+        color: railBackground,
         border: Border(
           right: BorderSide(
-            color: Theme.of(context).colorScheme.onSurface.withValues(
-              alpha: Theme.of(context).brightness == Brightness.light
-                  ? 0.07
-                  : 0.06,
-            ),
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.07),
           ),
         ),
       ),
@@ -807,7 +943,38 @@ class _Sidebar extends ConsumerWidget {
                   ),
                 ),
               ),
-              // 底部固定入口：设置直接打开模态，不占用工作台标签。
+              // 底部固定入口：常驻列表面板切换、设置与更多。
+              Divider(
+                height: 1,
+                indent: 10,
+                endIndent: 10,
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.07),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Builder(
+                builder: (BuildContext context) {
+                  final bool panelVisible = ref.watch(
+                    desktopSidebarExpandedProvider,
+                  );
+                  return KeyedSubtree(
+                    key: const ValueKey<String>(
+                      'desktop-activity-toggle-panel',
+                    ),
+                    child: _ActivityItem(
+                      icon: LucideIcon(
+                        panelVisible ? 'panel-left-close' : 'panel-left',
+                      ),
+                      label: panelVisible
+                          ? '收起列表面板 (Ctrl+B)'
+                          : '展开列表面板 (Ctrl+B)',
+                      selected: false,
+                      onTap: () => ref
+                          .read(desktopActivityBarProvider.notifier)
+                          .togglePanel(),
+                    ),
+                  );
+                },
+              ),
               KeyedSubtree(
                 key: const ValueKey<String>('desktop-activity-/settings'),
                 child: _ActivityItem(
@@ -863,11 +1030,23 @@ class _Sidebar extends ConsumerWidget {
                     const PopupMenuDivider(),
                     PopupMenuItem<String>(
                       value: 'navigation-panel',
-                      child: Text(panelVisible ? '收起列表面板' : '展开列表面板'),
+                      child: Row(
+                        children: <Widget>[
+                          Text(panelVisible ? '收起列表面板' : '展开列表面板'),
+                          const Spacer(),
+                          const NotemarkKbd(label: 'Ctrl+B'),
+                        ],
+                      ),
                     ),
                     const PopupMenuItem<String>(
                       value: 'commands',
-                      child: Text('命令面板'),
+                      child: Row(
+                        children: <Widget>[
+                          Text('命令面板'),
+                          Spacer(),
+                          NotemarkKbd(label: 'Ctrl+K'),
+                        ],
+                      ),
                     ),
                   ];
                 },
@@ -953,10 +1132,9 @@ class _RailEntrySurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final Color selectedBackground =
-        context.surfaces.railSelected ??
-        AppSelectionStyle.rowBackground(context);
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final bool dark = scheme.brightness == Brightness.dark;
     final Color hoverBackground = AppSelectionStyle.hoverBackground(context);
     final bool reduced = AppMotion.reduced(context);
     // 悬停和按下由交互层逐帧驱动，只有选中变化需要独立插值。
@@ -971,29 +1149,57 @@ class _RailEntrySurface extends StatelessWidget {
           hoverBackground,
           hover,
         );
+        final Widget iconContent = Center(
+          child: IconTheme(
+            data: IconThemeData(
+              size: 19,
+              color: Color.lerp(
+                Color.lerp(scheme.onSurfaceVariant, scheme.onSurface, hover),
+                scheme.onSurface,
+                selectedTone,
+              ),
+            ),
+            child: child!,
+          ),
+        );
         return Transform.scale(
           scale: reduced ? 1 : 1 - 0.035 * press,
-          child: Container(
+          child: SizedBox(
             height: AppControlHeight.sidebarRow + 16,
-            margin: const EdgeInsets.symmetric(vertical: 1, horizontal: 6),
-            decoration: BoxDecoration(
-              color: Color.lerp(highlight, selectedBackground, selectedTone),
-              border: Border.all(
-                color: focused ? scheme.primary : Colors.transparent,
-              ),
-              borderRadius: BorderRadius.circular(AppRadius.md),
-            ),
-            alignment: Alignment.center,
-            child: IconTheme(
-              data: IconThemeData(
-                size: 20,
-                color: Color.lerp(
-                  Color.lerp(scheme.onSurfaceVariant, scheme.onSurface, hover),
-                  scheme.primary,
-                  selectedTone,
-                ),
-              ),
-              child: child!,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 6),
+              child: selectedTone > 0.05
+                  ? NotemarkLiquidGlass(
+                      radius: AppRadius.sm + 2,
+                      elevation: NotemarkGlassElevation.row,
+                      intensity: (0.82 + hover * 0.22) * selectedTone + 0.15,
+                      blur: false,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(AppRadius.sm + 2),
+                          border: focused
+                              ? Border.all(
+                                  color: scheme.onSurface.withValues(
+                                    alpha: 0.28,
+                                  ),
+                                )
+                              : null,
+                        ),
+                        child: iconContent,
+                      ),
+                    )
+                  : Container(
+                      decoration: BoxDecoration(
+                        color: highlight,
+                        border: Border.all(
+                          color: focused
+                              ? scheme.onSurface.withValues(alpha: dark ? 0.25 : 0.2)
+                              : Colors.transparent,
+                        ),
+                        borderRadius: BorderRadius.circular(AppRadius.sm + 2),
+                      ),
+                      child: iconContent,
+                    ),
             ),
           ),
         );
@@ -1019,14 +1225,53 @@ class _CommandPalette extends ConsumerStatefulWidget {
 
 class _CommandPaletteState extends ConsumerState<_CommandPalette> {
   final TextEditingController _controller = TextEditingController();
-  final FocusNode _fieldFocus = FocusNode();
+  late final FocusNode _fieldFocus = FocusNode(onKeyEvent: _handleKeyEvent);
+  final Map<int, GlobalKey> _itemKeys = <int, GlobalKey>{};
   int _highlighted = 0;
+  int _itemCount = 0;
 
   @override
   void dispose() {
     _controller.dispose();
     _fieldFocus.dispose();
     super.dispose();
+  }
+
+  void _moveHighlight(int delta) {
+    if (_itemCount <= 0) return;
+    final int next = (_highlighted + delta) % _itemCount;
+    final int target = next < 0 ? next + _itemCount : next;
+    setState(() => _highlighted = target);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final BuildContext? rowContext = _itemKeys[target]?.currentContext;
+      if (rowContext != null && rowContext.mounted) {
+        unawaited(
+          Scrollable.ensureVisible(
+            rowContext,
+            alignmentPolicy: delta >= 0
+                ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+                : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+            duration: AppMotion.of(context, AppDuration.fast),
+            curve: AppDuration.easeStandard,
+          ),
+        );
+      }
+    });
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      _moveHighlight(1);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      _moveHighlight(-1);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -1064,22 +1309,31 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
         .take(query.isEmpty ? 5 : 12)
         .toList();
     final int total = nav.length + visibleDocs.length;
+    _itemCount = total;
     final int highlighted = total == 0 ? 0 : _highlighted.clamp(0, total - 1);
 
     void activate(int index) {
       if (index < nav.length) {
+        final DesktopDestination destination = nav[index];
         Navigator.of(context).pop();
+        if (DesktopDestinations.navigationRoutes.contains(destination.route)) {
+          ref.read(desktopActivityBarProvider.notifier).setPanelVisible(true);
+        }
         ref
             .read(desktopNavigationSectionProvider.notifier)
-            .select(nav[index].route);
-        context.go(nav[index].route);
+            .select(destination.route);
+        context.go(destination.route);
         return;
       }
       final ContentEntity document = visibleDocs[index - nav.length];
       Navigator.of(context).pop();
       ref
           .read(desktopNavigationSectionProvider.notifier)
-          .select(AppRoutes.documents);
+          .select(
+            document.kind == ContentKind.note
+                ? AppRoutes.notes
+                : AppRoutes.documents,
+          );
       context.go(AppRoutes.document(document.id));
     }
 
@@ -1094,19 +1348,15 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
       backgroundColor: Colors.transparent,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
-        child: Material(
-          color: scheme.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(AppRadius.xl),
-              border: Border.all(
-                color: scheme.onSurface.withValues(
-                  alpha: theme.brightness == Brightness.light ? 0.07 : 0.08,
-                ),
-              ),
-              boxShadow: AppElevation.popover,
-            ),
+        child: NotemarkLiquidGlass(
+          radius: AppRadius.lg,
+          elevation: NotemarkGlassElevation.floating,
+          intensity: 1.05,
+          blur: true,
+          blurSigma: 18,
+          baseColor: scheme.surfaceContainerLowest,
+          child: Material(
+            color: Colors.transparent,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
@@ -1184,6 +1434,10 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
                                       index += 1
                                     )
                                       _PaletteRow(
+                                        key: _itemKeys.putIfAbsent(
+                                          index,
+                                          GlobalKey.new,
+                                        ),
                                         icon: LucideIcon(nav[index].icon),
                                         title: nav[index].label,
                                         subtitle: nav[index].parentRoute == null
@@ -1205,7 +1459,16 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
                                       index += 1
                                     )
                                       _PaletteRow(
-                                        icon: const LucideIcon('file-text'),
+                                        key: _itemKeys.putIfAbsent(
+                                          nav.length + index,
+                                          GlobalKey.new,
+                                        ),
+                                        icon: LucideIcon(
+                                          visibleDocs[index].kind ==
+                                                  ContentKind.note
+                                              ? 'square-pen'
+                                              : 'file-text',
+                                        ),
                                         title: visibleDocs[index].title.isEmpty
                                             ? '未命名文档'
                                             : visibleDocs[index].title,
@@ -1233,7 +1496,8 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
                     alpha: theme.brightness == Brightness.light ? 0.07 : 0.06,
                   ),
                 ),
-                Padding(
+                Container(
+                  color: context.surfaces.chrome.withValues(alpha: 0.55),
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.md,
                     vertical: AppSpacing.sm,
@@ -1324,6 +1588,7 @@ class _PaletteGroup extends StatelessWidget {
 
 class _PaletteRow extends StatelessWidget {
   const _PaletteRow({
+    super.key,
     required this.icon,
     required this.title,
     required this.selected,

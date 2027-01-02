@@ -89,6 +89,9 @@ class _AssistantNavigationPaneState
   /// 菜单已打开的行 id：菜单期间即使鼠标离开也保留按钮，避免重建卸载导致 onSelected 丢失。
   String? _menuOpen;
 
+  /// 当前悬停的工作目录分组键，用于弱化非悬停态的操作图标以减少截断。
+  String? _hoveredGroup;
+
   /// 已收起的工作目录分组；分组标题的箭头与内容展开都按该集合推导。
   final Set<String> _collapsedGroups = <String>{};
 
@@ -415,50 +418,56 @@ class _AssistantNavigationPaneState
           children: <Widget>[
             SidebarHeader(
               title: space?.name ?? '会话',
-              meta: space == null ? null : '$totalConversations 个会话',
+              meta: space == null ? null : '$totalConversations',
+              actions: <Widget>[
+                _action(
+                  '图谱',
+                  const LucideIcon('git-branch'),
+                  widget.onOpenGraph,
+                ),
+                _action('最近', const LucideIcon('clock'), widget.onOpenRecent),
+                _action(
+                  '消息',
+                  const LucideIcon('message-square'),
+                  widget.onOpenMessages,
+                ),
+                _action(
+                  '添加工作目录',
+                  const LucideIcon('folder-plus'),
+                  () => unawaited(_addWorkspace()),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                0,
+                AppSpacing.md,
+                AppSpacing.xs + 2,
+              ),
+              child: NotemarkGhostActionBar(
+                label: '新建对话',
+                onTap: space == null || _creating ? null : () => unawaited(_create()),
+              ),
             ),
             Padding(
               padding: PaneChrome.controlPadding,
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: SidebarSearchField(
-                      fieldKey: const ValueKey<String>(
-                        'assistant-navigation-search',
-                      ),
-                      controller: _search,
-                      hintText: '搜索会话…',
-                      onChanged: (_) => setState(() => _visible = 50),
-                      onClear: () {
-                        _search.clear();
-                        setState(() => _visible = 50);
-                      },
-                    ),
-                  ),
-                  _action(
-                    '图谱',
-                    const LucideIcon('git-branch'),
-                    widget.onOpenGraph,
-                  ),
-                  _action('最近', const LucideIcon('clock'), widget.onOpenRecent),
-                  _action(
-                    '消息',
-                    const LucideIcon('message-square'),
-                    widget.onOpenMessages,
-                  ),
-                  _action(
-                    '添加工作目录',
-                    const LucideIcon('folder-plus'),
-                    () => unawaited(_addWorkspace()),
-                  ),
-                ],
+              child: SidebarSearchField(
+                fieldKey: const ValueKey<String>(
+                  'assistant-navigation-search',
+                ),
+                controller: _search,
+                hintText: '搜索会话…',
+                onChanged: (_) => setState(() => _visible = 50),
+                onClear: () {
+                  _search.clear();
+                  setState(() => _visible = 50);
+                },
               ),
             ),
             Divider(
               height: 1,
-              color: theme.colorScheme.onSurface.withValues(
-                alpha: theme.brightness == Brightness.light ? 0.07 : 0.06,
-              ),
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.07),
             ),
             if (_error != null)
               Padding(
@@ -664,123 +673,142 @@ class _AssistantNavigationPaneState
     final bool removable = workspace != _unsetWorkspaceLabel;
     final String target = removable ? workspace : '';
     final bool expanded = !_collapsedGroups.contains(workspace);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(2, 10, 2, 4),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => setState(() {
-                  if (expanded) {
-                    _collapsedGroups.add(workspace);
-                  } else {
-                    _collapsedGroups.remove(workspace);
-                  }
-                }),
-                borderRadius: BorderRadius.circular(AppRadius.sm),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 2, 4, 2),
-                  child: Row(
-                    children: <Widget>[
-                      NotemarkChevron(
-                        expanded: expanded,
-                        size: 12,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 4),
-                      IconTheme(
-                        data: IconThemeData(
-                          size: 14,
+    final bool hovered = _hoveredGroup == workspace;
+    return NotemarkHoverRegion(
+      onEnter: (_) => setState(() => _hoveredGroup = workspace),
+      onExit: (_) {
+        if (_hoveredGroup == workspace) {
+          setState(() => _hoveredGroup = null);
+        }
+      },
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(2, 10, 2, 4),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => setState(() {
+                    if (expanded) {
+                      _collapsedGroups.add(workspace);
+                    } else {
+                      _collapsedGroups.remove(workspace);
+                    }
+                  }),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 2, 2, 2),
+                    child: Row(
+                      children: <Widget>[
+                        NotemarkChevron(
+                          expanded: expanded,
+                          size: 12,
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
-                        child: const LucideIcon('folder'),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Tooltip(
-                          message: workspace,
-                          child: Text(
-                            _workspaceLabel(workspace),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w600,
+                        const SizedBox(width: 4),
+                        IconTheme(
+                          data: IconThemeData(
+                            size: 13.5,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                          child: const LucideIcon('folder'),
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Tooltip(
+                            message: workspace,
+                            child: Text(
+                              _workspaceLabel(workspace),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      Text(
-                        '$count',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                        const SizedBox(width: 4),
+                        Text(
+                          '$count',
+                          style: PaneChrome.mono(theme),
                         ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 20,
+              height: 20,
+              child: AnimatedOpacity(
+                duration: AppMotion.of(context, AppDuration.fast),
+                opacity: hovered ? 1.0 : 0.42,
+                child: IconButton(
+                  tooltip: '在此目录新建对话',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  onPressed: _creating
+                      ? null
+                      : () => unawaited(_create(workspace: target)),
+                  icon: IconTheme(
+                    data: IconThemeData(
+                      size: 13.5,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    child: const LucideIcon('plus'),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 20,
+              height: 20,
+              child: AnimatedOpacity(
+                duration: AppMotion.of(context, AppDuration.fast),
+                opacity: hovered || _menuOpen == 'group:$workspace' ? 1.0 : 0.28,
+                child: PopupMenuButton<String>(
+                  key: ValueKey<String>('workspace-menu-$workspace'),
+                  padding: EdgeInsets.zero,
+                  tooltip: '分组操作',
+                  iconSize: 13.5,
+                  onOpened: () =>
+                      setState(() => _menuOpen = 'group:$workspace'),
+                  onCanceled: () => setState(() => _menuOpen = null),
+                  onSelected: (String value) {
+                    setState(() => _menuOpen = null);
+                    switch (value) {
+                      case 'graph':
+                        unawaited(_openWorkspaceInMemoryGraph(workspace));
+                      case 'remove':
+                        unawaited(_removeGroup(workspace));
+                    }
+                  },
+                  itemBuilder: (_) => <PopupMenuEntry<String>>[
+                    const PopupMenuItem<String>(
+                      value: 'graph',
+                      child: Text('在记忆图谱查看'),
+                    ),
+                    if (removable)
+                      const PopupMenuItem<String>(
+                        value: 'remove',
+                        child: Text('移除分组'),
                       ),
-                    ],
+                  ],
+                  icon: IconTheme(
+                    data: IconThemeData(
+                      size: 13.5,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    child: const LucideIcon('ellipsis'),
                   ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 2),
-          SizedBox(
-            width: 22,
-            height: 22,
-            child: IconButton(
-              tooltip: '在此目录新建对话',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              onPressed: _creating
-                  ? null
-                  : () => unawaited(_create(workspace: target)),
-              icon: IconTheme(
-                data: IconThemeData(
-                  size: 14,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                child: const LucideIcon('plus'),
-              ),
-            ),
-          ),
-          SizedBox(
-            width: 22,
-            height: 22,
-            child: PopupMenuButton<String>(
-              key: ValueKey<String>('workspace-menu-$workspace'),
-              padding: EdgeInsets.zero,
-              tooltip: '分组操作',
-              iconSize: 14,
-              onSelected: (String value) {
-                switch (value) {
-                  case 'graph':
-                    unawaited(_openWorkspaceInMemoryGraph(workspace));
-                  case 'remove':
-                    unawaited(_removeGroup(workspace));
-                }
-              },
-              itemBuilder: (_) => <PopupMenuEntry<String>>[
-                const PopupMenuItem<String>(
-                  value: 'graph',
-                  child: Text('在记忆图谱查看'),
-                ),
-                if (removable)
-                  const PopupMenuItem<String>(
-                    value: 'remove',
-                    child: Text('移除分组'),
-                  ),
-              ],
-              icon: IconTheme(
-                data: IconThemeData(
-                  size: 14,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                child: const LucideIcon('ellipsis'),
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -882,37 +910,40 @@ class _AssistantNavigationPaneState
           0.0,
           1.0,
         );
-        final Color tint = theme.colorScheme.primary.withValues(
-          alpha: 0.09 * highlight,
+        final Color tint = theme.colorScheme.onSurface.withValues(
+          alpha: 0.045 * highlight,
         );
+        final Widget rowBody = _conversationRowContent(
+          theme,
+          conversation,
+          running: running,
+          selected: selected,
+          hover: state.hover,
+          menuOpen: menuOpen,
+        );
+        if (selected) {
+          return Padding(
+            key: ValueKey<String>('conversation-row-${conversation.id}'),
+            padding: const EdgeInsets.only(bottom: 2),
+            child: NotemarkLiquidGlass(
+              radius: AppRadius.md,
+              elevation: NotemarkGlassElevation.row,
+              intensity: 0.92 + state.hover * 0.18,
+              blur: false,
+              child: SizedBox(height: 34, child: rowBody),
+            ),
+          );
+        }
         return Container(
           key: ValueKey<String>('conversation-row-${conversation.id}'),
           height: 34,
           margin: const EdgeInsets.only(bottom: 2),
-          decoration: AppSelectionStyle.rowDecoration(
-            context,
-            selected: selected,
-            hovered: false,
+          decoration: BoxDecoration(
+            color: tint,
+            borderRadius: BorderRadius.circular(AppRadius.md),
           ),
           clipBehavior: Clip.antiAlias,
-          child: Stack(
-            children: <Widget>[
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  color: tint,
-                ),
-                child: _conversationRowContent(
-                  theme,
-                  conversation,
-                  running: running,
-                  selected: selected,
-                  hover: state.hover,
-                  menuOpen: menuOpen,
-                ),
-              ),
-            ],
-          ),
+          child: rowBody,
         );
       },
     );
@@ -947,8 +978,10 @@ class _AssistantNavigationPaneState
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: selected ? theme.colorScheme.primary : null,
-                fontWeight: selected ? FontWeight.w600 : null,
+                color: selected
+                    ? theme.colorScheme.onSurface
+                    : theme.colorScheme.onSurfaceVariant,
+                fontWeight: selected ? FontWeight.w500 : null,
               ),
             ),
           ),
@@ -992,14 +1025,14 @@ class _AssistantNavigationPaneState
   }
 
   Widget _action(String label, Widget icon, VoidCallback? callback) => SizedBox(
-    width: 28,
-    height: 28,
+    width: 24,
+    height: 24,
     child: IconButton(
       tooltip: label,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+      constraints: const BoxConstraints.tightFor(width: 24, height: 24),
       onPressed: callback,
-      icon: IconTheme(data: const IconThemeData(size: 15), child: icon),
+      icon: IconTheme(data: const IconThemeData(size: 14), child: icon),
     ),
   );
 }

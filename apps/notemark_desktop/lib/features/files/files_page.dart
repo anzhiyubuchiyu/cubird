@@ -1129,12 +1129,30 @@ class _FilesPageState extends ConsumerState<FilesPage>
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const LucideIcon('folder-open', size: 28),
-              const SizedBox(height: AppSpacing.md),
+              SizedBox(
+                width: 44,
+                height: 44,
+                child: NotemarkLiquidGlass(
+                  radius: AppRadius.md,
+                  elevation: NotemarkGlassElevation.control,
+                  blur: false,
+                  intensity: 0.9,
+                  child: Center(
+                    child: LucideIcon(
+                      'folder-open',
+                      size: 20,
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
               Text(
                 _projectId == null ? '打开一个文件夹开始浏览' : '尚未关联文件夹',
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
@@ -1144,15 +1162,21 @@ class _FilesPageState extends ConsumerState<FilesPage>
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  height: 1.55,
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
-              OutlinedButton(
+              FilledButton(
                 onPressed: _busy
                     ? null
                     : _projectId == null
                     ? _addFolder
                     : _associate,
+                style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.onSurface,
+                  foregroundColor: context.surfaces.canvas,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 child: Text(_projectId == null ? '添加工作目录' : '关联文件夹'),
               ),
             ],
@@ -1512,43 +1536,38 @@ class _EntryRowState extends State<_EntryRow> {
           child: InkWell(
             onTap: widget.onTap,
             hoverColor: Colors.transparent,
-            child: AnimatedContainer(
-              duration: AppMotion.of(context, AppDuration.fast),
-              curve: AppDuration.easeStandard,
-              margin: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.xs,
-                vertical: 1,
-              ),
-              decoration: AppSelectionStyle.rowDecoration(
-                context,
-                selected: widget.selected,
-                hovered: _hovering,
-                radius: AppRadius.sm,
-              ),
-              child: Stack(
-                children: <Widget>[
-                  // 选中墨条：文件树行高紧凑，左侧竖条给出与悬停不同的形状信号。
-                  if (widget.selected)
-                    Positioned(
-                      left: 0,
-                      top: 4,
-                      bottom: 4,
-                      width: 3,
-                      child: IgnorePointer(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: AppSelectionStyle.indicator(context),
-                            borderRadius: const BorderRadius.horizontal(
-                              right: Radius.circular(2),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  SizedBox(
-                    height: 30,
-                    child: Row(
-                      children: [
+            child: CustomPaint(
+              painter: widget.selected
+                  ? NotemarkLiquidGlassLensPainter(
+                      radius: AppRadius.sm,
+                      brightness: Theme.of(context).brightness,
+                      intensity: _hovering ? 1.05 : 0.92,
+                    )
+                  : null,
+              foregroundPainter: widget.selected
+                  ? NotemarkLiquidGlassRimPainter(
+                      radius: AppRadius.sm,
+                      brightness: Theme.of(context).brightness,
+                      intensity: _hovering ? 1.08 : 0.96,
+                    )
+                  : null,
+              child: AnimatedContainer(
+                duration: AppMotion.of(context, AppDuration.fast),
+                curve: AppDuration.easeStandard,
+                margin: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.xs,
+                  vertical: 1,
+                ),
+                decoration: AppSelectionStyle.rowDecoration(
+                  context,
+                  selected: widget.selected,
+                  hovered: _hovering,
+                  radius: AppRadius.sm,
+                ),
+                child: SizedBox(
+                  height: 30,
+                  child: Row(
+                    children: [
                         SizedBox(width: 6 + widget.depth * 12.0),
                         SizedBox(
                           width: 16,
@@ -1650,12 +1669,11 @@ class _EntryRowState extends State<_EntryRow> {
                       ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
         ),
-      ),
     );
   }
 }

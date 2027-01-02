@@ -13,58 +13,90 @@ Future<TerminalKind?> showTerminalTypeMenu(
 }) {
   final ThemeData theme = Theme.of(context);
   final ColorScheme scheme = theme.colorScheme;
+  final bool dark = theme.brightness == Brightness.dark;
   final RelativeRect anchor = position ?? _centerOf(context);
+  final List<TerminalKind> localKinds = <TerminalKind>[
+    for (final TerminalKind kind in TerminalKind.values)
+      if (kind != TerminalKind.ssh) kind,
+  ];
+  PopupMenuItem<TerminalKind> buildItem(TerminalKind kind) {
+    final bool isSsh = kind == TerminalKind.ssh;
+    return PopupMenuItem<TerminalKind>(
+      value: kind,
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md + 2),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              color: scheme.onSurface.withValues(alpha: dark ? 0.055 : 0.04),
+              borderRadius: BorderRadius.circular(AppRadius.xs),
+            ),
+            alignment: Alignment.center,
+            child: LucideIcon(
+              kind.icon,
+              size: 14,
+              color: isSsh ? scheme.onSurface : scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Text(
+              kind.menuLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurface,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          if (isSsh) ...<Widget>[
+            const SizedBox(width: AppSpacing.sm),
+            LucideIcon(
+              'chevron-right',
+              size: 13,
+              color: scheme.onSurfaceVariant,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   return showMenu<TerminalKind>(
     context: context,
     position: anchor,
     color: context.surfaces.raised,
-    elevation: 12,
+    elevation: 2,
+    shadowColor: dark ? const Color(0x52000000) : const Color(0x28000000),
     surfaceTintColor: Colors.transparent,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppRadius.lg),
+      borderRadius: BorderRadius.circular(AppRadius.md + 2),
       side: BorderSide(
-        color: scheme.onSurface.withValues(
-          alpha: theme.brightness == Brightness.light ? 0.07 : 0.08,
-        ),
+        color: scheme.onSurface.withValues(alpha: dark ? 0.1 : 0.08),
       ),
     ),
-    constraints: const BoxConstraints(minWidth: 396, maxWidth: 396),
+    constraints: const BoxConstraints(minWidth: 332, maxWidth: 332),
     items: <PopupMenuEntry<TerminalKind>>[
       PopupMenuItem<TerminalKind>(
         enabled: false,
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md + 2),
         child: Text(
           '选择终端类型',
-          style: theme.textTheme.bodySmall?.copyWith(
+          style: theme.textTheme.labelSmall?.copyWith(
             color: scheme.onSurfaceVariant,
-            fontWeight: FontWeight.w400,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),
       const PopupMenuDivider(height: 1),
-      for (final TerminalKind kind in TerminalKind.values)
-        PopupMenuItem<TerminalKind>(
-          value: kind,
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-          child: Row(
-            children: <Widget>[
-              LucideIcon(kind.icon, size: 18, color: scheme.onSurfaceVariant),
-              const SizedBox(width: AppSpacing.md + 2),
-              Expanded(
-                child: Text(
-                  kind.menuLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: scheme.onSurface,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+      for (final TerminalKind kind in localKinds) buildItem(kind),
+      const PopupMenuDivider(height: 1),
+      buildItem(TerminalKind.ssh),
     ],
   );
 }

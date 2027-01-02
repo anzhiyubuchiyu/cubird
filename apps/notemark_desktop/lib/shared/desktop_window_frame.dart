@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,12 +12,15 @@ import 'package:notemark_design_system/notemark_design_system.dart';
 import 'package:notemark_richtext/notemark_richtext.dart';
 
 import '../features/assistant/active_editor_bridge.dart';
+import '../features/shell/desktop_destinations.dart';
 import '../infrastructure/main_window.dart';
 
 import '../features/workbench/unsaved_document_guard.dart';
 import 'about_notemark_dialog.dart';
+import 'desktop_navigation_history.dart';
 import '../features/search/search_page.dart';
 import '../features/settings/settings_page.dart';
+import '../features/sync/sync_runtime.dart';
 import '../features/workbench/workbench_controller.dart';
 import '../features/workbench/workbench_layout_templates_dialog.dart';
 import '../features/shell/desktop_activity_bar.dart';
@@ -173,8 +177,9 @@ class DesktopWindowFrame extends ConsumerStatefulWidget {
 }
 
 class _DesktopWindowFrameState extends ConsumerState<DesktopWindowFrame> {
-  final List<String> _history = <String>[];
-  int _historyIndex = 0;
+  late final DesktopNavigationHistory _history = DesktopNavigationHistory(
+    shouldIgnore: DesktopDestinations.isHubLocation,
+  );
   bool _menuOpen = false;
   BuildContext? _editingContext;
   FocusNode? _editingFocus;
@@ -182,7 +187,7 @@ class _DesktopWindowFrameState extends ConsumerState<DesktopWindowFrame> {
   @override
   void initState() {
     super.initState();
-    _history.add(widget.router.routeInformationProvider.value.uri.toString());
+    _resetHistoryForRouter(widget.router);
     widget.router.routeInformationProvider.addListener(_routeChanged);
     FocusManager.instance.addListener(_rememberEditorFocus);
   }
@@ -192,10 +197,7 @@ class _DesktopWindowFrameState extends ConsumerState<DesktopWindowFrame> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.router != widget.router) {
       oldWidget.router.routeInformationProvider.removeListener(_routeChanged);
-      _history
-        ..clear()
-        ..add(widget.router.routeInformationProvider.value.uri.toString());
-      _historyIndex = 0;
+      _resetHistoryForRouter(widget.router);
       widget.router.routeInformationProvider.addListener(_routeChanged);
     }
   }
@@ -207,24 +209,67 @@ class _DesktopWindowFrameState extends ConsumerState<DesktopWindowFrame> {
     super.dispose();
   }
 
+  void _resetHistoryForRouter(GoRouter router) {
+    final String initial = router.routeInformationProvider.value.uri.toString();
+    final String? activePath = ref
+        .read(workbenchTabsProvider)
+        .activeColumn
+        ?.activeTab
+        ?.path;
+    if (DesktopDestinations.isHubLocation(initial) && activePath != null) {
+      _history.reset(activePath);
+      return;
+    }
+    _history.reset(initial);
+  }
+
   void _routeChanged() {
+    if (!mounted) return;
     final String path = widget.router.routeInformationProvider.value.uri
         .toString();
-    if (_history[_historyIndex] == path || !mounted) return;
+    if (!_history.record(path)) return;
     setState(() {
-      _history.removeRange(_historyIndex + 1, _history.length);
-      _history.add(path);
-      _historyIndex = _history.length - 1;
       _editingContext = null;
       _editingFocus = null;
     });
   }
 
+  void _onWorkbenchTabsChanged(
+    WorkbenchSession? previous,
+    WorkbenchSession next,
+  ) {
+    if (previous == null || !mounted) return;
+    final Set<String> prevPaths = <String>{
+      for (final WorkbenchColumn column in previous.columns)
+        for (final WorkbenchTab tab in column.tabs)
+          DesktopNavigationHistory.normalizeLocation(tab.path),
+    };
+    final Set<String> nextPaths = <String>{
+      for (final WorkbenchColumn column in next.columns)
+        for (final WorkbenchTab tab in column.tabs)
+          DesktopNavigationHistory.normalizeLocation(tab.path),
+    };
+    final Set<String> removed = prevPaths.difference(nextPaths);
+    if (removed.isEmpty) return;
+    final String? fallback = next.activeColumn?.activeTab?.path;
+    if (_history.removePaths(removed, fallbackLocation: fallback) && mounted) {
+      setState(() {});
+    }
+  }
+
   void _navigateHistory(int offset) {
-    final int target = _historyIndex + offset;
-    if (target < 0 || target >= _history.length) return;
-    setState(() => _historyIndex = target);
-    widget.router.go(_history[target]);
+    final String? target = _history.move(offset);
+    if (target == null) return;
+    setState(() {});
+    widget.router.go(target);
+  }
+
+  void _handleMouseNavigation(PointerDownEvent event) {
+    if ((event.buttons & kBackMouseButton) != 0) {
+      _navigateHistory(-1);
+    } else if ((event.buttons & kForwardMouseButton) != 0) {
+      _navigateHistory(1);
+    }
   }
 
   void _rememberEditorFocus() {
@@ -558,6 +603,10 @@ class _DesktopWindowFrameState extends ConsumerState<DesktopWindowFrame> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<WorkbenchSession>(
+      workbenchTabsProvider,
+      _onWorkbenchTabsChanged,
+    );
     if (!ref.watch(desktopWindowFrameVisibleProvider)) return widget.child;
     final DesktopWindowController window = ref.watch(
       desktopWindowControllerProvider,
@@ -568,6 +617,14 @@ class _DesktopWindowFrameState extends ConsumerState<DesktopWindowFrame> {
     final DocumentEditorState? editor = documentId == null
         ? null
         : ref.watch(documentEditorProvider(documentId)).value;
+    // 常驻同步调度器跟随桌面主壳层生命周期启动，并实时感知当前文档脏状态。
+    final SyncStatusSnapshot syncStatus = ref.watch(syncRuntimeProvider);
+    if (documentId != null) {
+      ref.read(syncDirtyDocumentsProvider).setDirty(
+        documentId,
+        editor?.dirty == true,
+      );
+    }
     final bool hasSpace = ref.watch(activeSpaceSessionProvider).value != null;
     final bool sidebarExpanded = ref.watch(desktopSidebarExpandedProvider);
     final NotemarkRichTextController? rich = _activeRichController();
@@ -641,20 +698,29 @@ class _DesktopWindowFrameState extends ConsumerState<DesktopWindowFrame> {
             const SingleActivator(LogicalKeyboardKey.keyN, control: true): () =>
                 unawaited(_run(_newDocument)),
           const SingleActivator(LogicalKeyboardKey.keyS, control: true): ?save,
-          if (_historyIndex > 0)
+          if (_history.canGoBack)
             const SingleActivator(
               LogicalKeyboardKey.arrowLeft,
               alt: true,
             ): () =>
                 _navigateHistory(-1),
-          if (_historyIndex + 1 < _history.length)
+          if (_history.canGoForward)
             const SingleActivator(
               LogicalKeyboardKey.arrowRight,
               alt: true,
             ): () =>
                 _navigateHistory(1),
+          if (_history.canGoBack)
+            const SingleActivator(LogicalKeyboardKey.browserBack): () =>
+                _navigateHistory(-1),
+          if (_history.canGoForward)
+            const SingleActivator(LogicalKeyboardKey.browserForward): () =>
+                _navigateHistory(1),
         },
-        child: Column(
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: _handleMouseNavigation,
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             ListenableBuilder(
@@ -675,14 +741,28 @@ class _DesktopWindowFrameState extends ConsumerState<DesktopWindowFrame> {
                     ) ??
                     fallbackBackground;
                 return _TitleBarRegion(
-                  child: Material(
-                    key: const ValueKey<String>('desktop-title-bar'),
-                    color: background,
-                    // 窗口获得/失去焦点时标题栏底色渐变，不瞬切。
-                    animationDuration: AppMotion.of(context, AppDuration.fast),
-                    child: SizedBox(
-                      height: DesktopWindowFrame.titleBarHeight,
-                      child: Listener(
+                  child: DecoratedBox(
+                    position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          color: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.07,
+                          ),
+                        ),
+                      ),
+                    ),
+                    child: Material(
+                      key: const ValueKey<String>('desktop-title-bar'),
+                      color: background,
+                      // 窗口获得/失去焦点时标题栏底色渐变，不瞬切。
+                      animationDuration: AppMotion.of(
+                        context,
+                        AppDuration.fast,
+                      ),
+                      child: SizedBox(
+                        height: DesktopWindowFrame.titleBarHeight,
+                        child: Listener(
                         onPointerDown: (_) => _rememberEditorFocus(),
                         child: Row(
                           children: <Widget>[
@@ -703,7 +783,7 @@ class _DesktopWindowFrameState extends ConsumerState<DesktopWindowFrame> {
                               icon: const LucideIcon('arrow-left'),
                               tooltip: '后退',
                               width: 28,
-                              onPressed: _historyIndex > 0
+                              onPressed: _history.canGoBack
                                   ? () => _navigateHistory(-1)
                                   : null,
                             ),
@@ -711,7 +791,7 @@ class _DesktopWindowFrameState extends ConsumerState<DesktopWindowFrame> {
                               icon: const LucideIcon('arrow-right'),
                               tooltip: '前进',
                               width: 28,
-                              onPressed: _historyIndex + 1 < _history.length
+                              onPressed: _history.canGoForward
                                   ? () => _navigateHistory(1)
                                   : null,
                             ),
@@ -771,6 +851,11 @@ class _DesktopWindowFrameState extends ConsumerState<DesktopWindowFrame> {
                                     '数据导入导出',
                                     () => _go(AppRoutes.dataTransfer),
                                     icon: const LucideIcon('download'),
+                                  ),
+                                  _item(
+                                    '同步设置',
+                                    () => _openSettings(SettingsSection.sync),
+                                    icon: const LucideIcon('refresh-cw'),
                                   ),
                                 ]),
                                 _menu('编辑', <Widget>[
@@ -934,6 +1019,44 @@ class _DesktopWindowFrameState extends ConsumerState<DesktopWindowFrame> {
                             ),
                             _WindowButton(
                               key: const ValueKey<String>(
+                                'desktop-title-sync',
+                              ),
+                              icon: Badge(
+                                isLabelVisible:
+                                    syncStatus.openConflictCount > 0 ||
+                                    syncStatus.phase == SyncPhase.error ||
+                                    syncStatus.phase == SyncPhase.backoff,
+                                backgroundColor:
+                                    syncStatus.openConflictCount > 0 ||
+                                        syncStatus.phase == SyncPhase.error
+                                    ? theme.colorScheme.error
+                                    : theme.colorScheme.tertiary,
+                                child: LucideIcon(
+                                  switch (syncStatus.phase) {
+                                    SyncPhase.connected => 'cloud-check',
+                                    SyncPhase.syncing ||
+                                    SyncPhase.connecting => 'cloud-sync',
+                                    SyncPhase.error ||
+                                    SyncPhase.backoff => 'cloud-off',
+                                    SyncPhase.manualIdle ||
+                                    SyncPhase.disabled => 'cloud',
+                                  },
+                                  size: 16,
+                                ),
+                              ),
+                              tooltip: switch (syncStatus.phase) {
+                                SyncPhase.disabled => '同步未启用',
+                                _ when syncStatus.openConflictCount > 0 =>
+                                  '同步：${syncStatus.openConflictCount} 项冲突待处理',
+                                _ when syncStatus.pendingOutboxCount > 0 =>
+                                  '同步：${syncStatus.phase.label}，${syncStatus.pendingOutboxCount} 项待上传',
+                                _ => '同步：${syncStatus.phase.label}',
+                              },
+                              onPressed: () =>
+                                  _openSettings(SettingsSection.sync),
+                            ),
+                            _WindowButton(
+                              key: const ValueKey<String>(
                                 'desktop-title-search',
                               ),
                               icon: const LucideIcon('search'),
@@ -985,11 +1108,13 @@ class _DesktopWindowFrameState extends ConsumerState<DesktopWindowFrame> {
                       ),
                     ),
                   ),
+                ),
                 );
               },
             ),
             Expanded(child: widget.child),
           ],
+        ),
         ),
       ),
       ),

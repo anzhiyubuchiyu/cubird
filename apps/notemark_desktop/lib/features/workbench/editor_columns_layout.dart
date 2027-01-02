@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:notemark_core/notemark_core.dart';
 import 'package:notemark_design_system/notemark_design_system.dart';
 
+import '../search/search_page.dart';
 import 'editor_tab_strip.dart';
 import 'workbench_controller.dart';
 import 'workbench_page_keys.dart';
@@ -251,7 +253,7 @@ class WorkbenchColumnView extends ConsumerWidget {
               child: _ContentSplitTarget(
                 column: column,
                 child: column.tabs.isEmpty
-                    ? const _EmptyColumn()
+                    ? _EmptyColumn(columnId: column.id)
                     : _TabPages(
                         column: column,
                         activeIndex: activeIndex,
@@ -279,6 +281,7 @@ class _ColumnFocus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool dark = scheme.brightness == Brightness.dark;
     final Duration motion = AppMotion.of(context, AppDuration.fast);
     return Stack(
       fit: StackFit.expand,
@@ -292,9 +295,9 @@ class _ColumnFocus extends StatelessWidget {
             decoration: BoxDecoration(
               border: Border.all(
                 color: active
-                    ? scheme.primary.withValues(alpha: 0.42)
+                    ? scheme.onSurface.withValues(alpha: dark ? 0.16 : 0.14)
                     : Colors.transparent,
-                width: 1.5,
+                width: 1,
               ),
             ),
           ),
@@ -469,33 +472,82 @@ class _TabPagesState extends ConsumerState<_TabPages>
   }
 }
 
-class _EmptyColumn extends StatelessWidget {
-  const _EmptyColumn();
+class _EmptyColumn extends ConsumerWidget {
+  const _EmptyColumn({required this.columnId});
+
+  final String columnId;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final bool hasDashboard = ref.watch(
+      workbenchTabsProvider.select(
+        (WorkbenchSession session) => session.columns.any(
+          (WorkbenchColumn column) => column.tabs.any(
+            (WorkbenchTab tab) => tab.path == AppRoutes.dashboard,
+          ),
+        ),
+      ),
+    );
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          const LucideIcon('columns-3', size: 28),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            '空栏',
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            LucideIcon(
+              'columns-3',
+              size: 28,
+              color: scheme.onSurfaceVariant.withValues(alpha: 0.72),
             ),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            '从其他分栏拖入标签，或使用标签栏的「新建标签」。',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              '空栏',
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '从其他分栏拖入标签，或直接在当前分栏打开页面。',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              alignment: WrapAlignment.center,
+              children: <Widget>[
+                if (!hasDashboard)
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      final WorkbenchTabsController controller = ref.read(
+                        workbenchTabsProvider.notifier,
+                      );
+                      controller.activateColumn(columnId);
+                      controller.openPath(AppRoutes.dashboard);
+                    },
+                    icon: const LucideIcon('layout-grid', size: 14),
+                    label: const Text('打开工作台'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    ref
+                        .read(workbenchTabsProvider.notifier)
+                        .activateColumn(columnId);
+                    unawaited(showNotemarkSearchDialog(context));
+                  },
+                  icon: const LucideIcon('search', size: 14),
+                  label: const Text('搜索打开'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -553,18 +605,21 @@ class _ContentSplitTargetState extends ConsumerState<_ContentSplitTarget> {
                 duration: AppMotion.of(context, AppDuration.fast),
                 curve: AppDuration.easeStandard,
                 child: Container(
+                  margin: const EdgeInsets.all(AppSpacing.sm),
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.08),
+                    color: theme.colorScheme.primary.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(AppRadius.md),
                     border: Border.all(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.6),
+                      color: theme.colorScheme.primary.withValues(alpha: 0.55),
+                      width: 1.5,
                     ),
                   ),
                   alignment: Alignment.center,
-                  child: Text(
-                    widget.column.tabs.isEmpty ? '移入空白分栏' : '移到此分栏',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.primary,
-                    ),
+                  child: NotemarkPill(
+                    label: widget.column.tabs.isEmpty ? '移入空白分栏' : '移到此分栏',
+                    icon: const LucideIcon('arrow-right', size: 12),
+                    toned: true,
+                    tone: theme.colorScheme.primary,
                   ),
                 ),
               ),

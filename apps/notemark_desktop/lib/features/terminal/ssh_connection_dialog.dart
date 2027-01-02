@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -437,118 +438,291 @@ class _SshConnectionDialogState extends State<SshConnectionDialog> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
+    final bool dark = theme.brightness == Brightness.dark;
+    final Color lineColor = dark
+        ? scheme.outlineVariant
+        : scheme.onSurface.withValues(alpha: 0.08);
     final double maxHeight =
-        (MediaQuery.sizeOf(context).height - AppSpacing.xl * 2).clamp(320, 860);
+        (MediaQuery.sizeOf(context).height - AppSpacing.xl * 2).clamp(320, 620);
     return Dialog(
+      backgroundColor: dark ? context.surfaces.canvas : context.surfaces.raised,
+      elevation: 18,
+      shadowColor: Colors.black.withValues(alpha: dark ? 0.65 : 0.22),
       insetPadding: const EdgeInsets.all(AppSpacing.xl),
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.xl),
-        side: BorderSide(
-          color: scheme.onSurface.withValues(
-            alpha: theme.brightness == Brightness.light ? 0.07 : 0.08,
-          ),
-        ),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        side: BorderSide(color: lineColor),
       ),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 760, maxHeight: maxHeight),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.xl,
-                  AppSpacing.xl,
-                  AppSpacing.xl,
-                  AppSpacing.md,
+        constraints: BoxConstraints(maxWidth: 820, maxHeight: maxHeight),
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final bool twoPane = constraints.maxWidth >= 680;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _buildHeader(theme, scheme, dark, lineColor),
+                Flexible(
+                  child: _loading
+                      ? const Padding(
+                          padding: EdgeInsets.all(AppSpacing.xxxl),
+                          child: Center(child: NotemarkLoading()),
+                        )
+                      : twoPane
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            SizedBox(
+                              width: 212,
+                              child: _buildHostRail(
+                                theme,
+                                scheme,
+                                dark,
+                                lineColor,
+                              ),
+                            ),
+                            Expanded(
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(
+                                  AppSpacing.xl,
+                                  AppSpacing.lg,
+                                  AppSpacing.xl,
+                                  AppSpacing.lg,
+                                ),
+                                child: _buildFormBody(
+                                  theme,
+                                  scheme,
+                                  dark,
+                                  lineColor,
+                                  includeSelector: false,
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.xl,
+                            AppSpacing.lg,
+                            AppSpacing.xl,
+                            AppSpacing.lg,
+                          ),
+                          child: _buildFormBody(
+                            theme,
+                            scheme,
+                            dark,
+                            lineColor,
+                            includeSelector: true,
+                          ),
+                        ),
                 ),
-                child: _loading
-                    ? const Padding(
-                        padding: EdgeInsets.all(AppSpacing.xxxl),
-                        child: Center(child: NotemarkLoading()),
-                      )
-                    : _buildContent(theme, scheme),
-              ),
-            ),
-            _buildMessages(),
-            _buildActions(theme, scheme),
-          ],
+                _buildMessages(),
+                _buildActions(theme, scheme, dark, lineColor),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildContent(ThemeData theme, ColorScheme scheme) {
+  Widget _buildHeader(
+    ThemeData theme,
+    ColorScheme scheme,
+    bool dark,
+    Color lineColor,
+  ) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.md + 2,
+        AppSpacing.lg,
+        AppSpacing.md + 2,
+      ),
+      decoration: BoxDecoration(
+        color: context.surfaces.chrome,
+        border: Border(bottom: BorderSide(color: lineColor)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: scheme.onSurface.withValues(alpha: dark ? 0.06 : 0.04),
+              borderRadius: BorderRadius.circular(AppRadius.xs),
+            ),
+            alignment: Alignment.center,
+            child: LucideIcon('network', size: 15, color: scheme.onSurface),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Text(
+              'SSH 连接管理',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _importHosts,
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, AppControlHeight.small),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            ),
+            icon: const LucideIcon('upload', size: 13),
+            label: const Text('导入主机配置'),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _exportHosts,
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, AppControlHeight.small),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            ),
+            icon: const LucideIcon('download', size: 13),
+            label: const Text('导出主机配置'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHostRail(
+    ThemeData theme,
+    ColorScheme scheme,
+    bool dark,
+    Color lineColor,
+  ) {
+    final bool creating = _selectedHost == null;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: context.surfaces.chrome,
+        border: Border(right: BorderSide(color: lineColor)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.sm + 2),
+            child: NotemarkGhostActionBar(
+              label: '新建连接',
+              active: creating,
+              enabled: !_busy,
+              onTap: () => unawaited(_selectHostId('')),
+            ),
+          ),
+          Divider(height: 1, color: lineColor),
+          Expanded(
+            child: _hosts.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    child: Text(
+                      '暂无已保存主机',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.xs + 2,
+                    ),
+                    itemCount: _hosts.length,
+                    itemBuilder: (BuildContext context, int index) {
+                      final SshHost host = _hosts[index];
+                      final bool selected = _selectedHost?.id == host.id;
+                      return _HostRailTile(
+                        host: host,
+                        selected: selected,
+                        onTap: () => unawaited(_selectHostId(host.id)),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFormBody(
+    ThemeData theme,
+    ColorScheme scheme,
+    bool dark,
+    Color lineColor, {
+    required bool includeSelector,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Text(
-          'SSH 连接管理',
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontSize: AppTextSize.pageTitle,
-            fontWeight: FontWeight.w600,
-            color: scheme.onSurface,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.sm + 2),
-        Row(
-          children: <Widget>[
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _importHosts,
-              icon: const LucideIcon('upload', size: 15),
-              label: const Text('导入主机配置'),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _exportHosts,
-              icon: const LucideIcon('download', size: 15),
-              label: const Text('导出主机配置'),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        Text(
-          '将在新终端中连接 SSH。密码可在下方输入并保存到本机安全存储；主机指纹仍需核验。',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            height: 1.75,
+          '将在新终端中连接 SSH。密码可保存到本机安全存储；主机指纹仍需核验。',
+          style: theme.textTheme.bodySmall?.copyWith(
+            height: 1.6,
             color: scheme.onSurfaceVariant,
           ),
         ),
-        const SizedBox(height: AppSpacing.lg + 2),
-        _buildConnectionSelector(theme, scheme),
-        const SizedBox(height: AppSpacing.lg + 4),
-        _buildAiAccessRow(theme, scheme),
-        const SizedBox(height: AppSpacing.lg + 4),
-        _field(
-          controller: _name,
-          label: '连接名称',
-          textInputAction: TextInputAction.next,
-        ),
-        const SizedBox(height: AppSpacing.md),
-        _field(
-          controller: _host,
-          label: '主机 / IP',
-          textInputAction: TextInputAction.next,
-        ),
-        const SizedBox(height: AppSpacing.md),
-        _field(
-          controller: _userName,
-          label: '用户名',
-          textInputAction: TextInputAction.next,
-        ),
-        const SizedBox(height: AppSpacing.md),
-        _field(
-          controller: _port,
-          label: '端口',
-          keyboardType: TextInputType.number,
-          inputFormatters: <TextInputFormatter>[
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(5),
+        if (includeSelector) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          _buildConnectionSelector(theme, scheme),
+        ],
+        const SizedBox(height: AppSpacing.lg),
+        _buildAiAccessRow(theme, scheme, dark, lineColor),
+        const SizedBox(height: AppSpacing.lg),
+        // 保持 TextField 顺序：0 连接名称 / 1 主机 / 2 用户名 / 3 端口 / 4 密码或私钥。
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: _field(
+                controller: _name,
+                label: '连接名称',
+                textInputAction: TextInputAction.next,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: _field(
+                controller: _host,
+                label: '主机 / IP',
+                textInputAction: TextInputAction.next,
+              ),
+            ),
           ],
-          textInputAction: TextInputAction.next,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              flex: 2,
+              child: _field(
+                controller: _userName,
+                label: '用户名',
+                textInputAction: TextInputAction.next,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: _field(
+                controller: _port,
+                label: '端口',
+                keyboardType: TextInputType.number,
+                inputFormatters: <TextInputFormatter>[
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(5),
+                ],
+                textInputAction: TextInputAction.next,
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: AppSpacing.md),
         InputDecorator(
@@ -584,31 +758,32 @@ class _SshConnectionDialogState extends State<SshConnectionDialog> {
           _buildPasswordField(theme, scheme),
         NotemarkAnimatedExpand(
           expanded: _authMethod != SshAuthMethod.password,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              _buildPrivateKeyField(theme, scheme),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                '留空则使用 ssh-agent 与本机默认密钥；需要口令时在终端输入。',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                  height: 1.4,
+          child: Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _buildPrivateKeyField(theme, scheme),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  '留空则使用 ssh-agent 与本机默认密钥；需要口令时在终端输入。',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    height: 1.4,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
         Text(
           _authMethod == SshAuthMethod.password
-              ? '点击“保存”或“保存并连接”后，密码保存到本机系统安全存储。后续连接自动使用；'
-                    '未保存密码时可在连接时输入。终端和远程文件共用此主机的指纹记录。'
-              : '点击“保存”或“保存并连接”后，私钥路径随主机配置保存，不会保存任何口令；'
-                    '终端支持 ssh-agent，远程文件可使用指定的私钥。两者共用此主机的指纹记录。',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            height: 1.75,
+              ? '保存后密码写入本机系统安全存储，后续连接自动使用。终端和远程文件共用此主机的指纹记录。'
+              : '保存后仅记录私钥路径，不保存口令。终端支持 ssh-agent，远程文件可用指定私钥。',
+          style: theme.textTheme.labelSmall?.copyWith(
+            height: 1.65,
             color: scheme.onSurfaceVariant,
           ),
         ),
@@ -617,18 +792,23 @@ class _SshConnectionDialogState extends State<SshConnectionDialog> {
           const SizedBox(height: AppSpacing.sm),
           Row(
             children: <Widget>[
-              const LucideIcon('shield-check', size: 14),
+              LucideIcon(
+                'shield-check',
+                size: 14,
+                color: AppToneColor.of(AppTone.green, theme.brightness),
+              ),
               const SizedBox(width: AppSpacing.xs + 2),
               Text(
                 '本机已保存这条连接的口令',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: AppToneColor.of(AppTone.green, theme.brightness),
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],
           ),
         ],
-        const SizedBox(height: AppSpacing.sm + 2),
+        const SizedBox(height: AppSpacing.md),
         Row(
           children: <Widget>[
             _linkButton('清除已保存密码', _clearPassword),
@@ -768,41 +948,54 @@ class _SshConnectionDialogState extends State<SshConnectionDialog> {
     );
   }
 
-  Widget _buildAiAccessRow(ThemeData theme, ColorScheme scheme) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                '允许 AI 访问',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontSize: AppTextSize.cardTitle,
-                  fontWeight: FontWeight.w600,
-                  color: scheme.onSurface,
+  Widget _buildAiAccessRow(
+    ThemeData theme,
+    ColorScheme scheme,
+    bool dark,
+    Color lineColor,
+  ) {
+    return NotemarkLiquidGlass(
+      radius: AppRadius.lg,
+      elevation: NotemarkGlassElevation.control,
+      blur: false,
+      intensity: 0.85,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  '允许 AI 访问',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.xs + 2),
-              Text(
-                '开启后，具有远程权限的 AI 可查看主机名称、地址和端口，使用 SSH 终端和 SFTP。凭据保留在本机。'
-                '关闭并保存后终止 AI 连接。',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  height: 1.75,
-                  color: scheme.onSurfaceVariant,
+                const SizedBox(height: 2),
+                Text(
+                  '允许有远程权限的 AI 使用此主机的 SSH 与 SFTP，凭据保留在本机。',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    height: 1.5,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        Switch(
-          value: _allowAiAccess,
-          onChanged: (bool value) => setState(() => _allowAiAccess = value),
-        ),
-      ],
+          const SizedBox(width: AppSpacing.md),
+          Switch(
+            value: _allowAiAccess,
+            onChanged: (bool value) => setState(() => _allowAiAccess = value),
+          ),
+        ],
+      ),
     );
   }
 
@@ -924,22 +1117,33 @@ class _SshConnectionDialogState extends State<SshConnectionDialog> {
     );
   }
 
-  Widget _buildActions(ThemeData theme, ColorScheme scheme) {
+  Widget _buildActions(
+    ThemeData theme,
+    ColorScheme scheme,
+    bool dark,
+    Color lineColor,
+  ) {
     final bool canDelete = _selectedHost != null;
-    return Padding(
+    return Container(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.xl,
-        AppSpacing.sm,
+        AppSpacing.md,
         AppSpacing.xl,
-        AppSpacing.lg,
+        AppSpacing.md,
+      ),
+      decoration: BoxDecoration(
+        color: context.surfaces.chrome,
+        border: Border(top: BorderSide(color: lineColor)),
       ),
       child: Row(
         children: <Widget>[
           TextButton(
             onPressed: canDelete && !_busy ? _delete : null,
             style: TextButton.styleFrom(
-              foregroundColor: scheme.primary,
-              textStyle: theme.textTheme.bodyMedium,
+              foregroundColor: scheme.error,
+              textStyle: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w500,
+              ),
             ),
             child: const Text('删除'),
           ),
@@ -949,28 +1153,136 @@ class _SshConnectionDialogState extends State<SshConnectionDialog> {
                 ? null
                 : () => Navigator.of(context)
                       .pop(const SshDialogOutcome(SshDialogAction.canceled)),
-            style: TextButton.styleFrom(
-              foregroundColor: scheme.primary,
-              textStyle: theme.textTheme.bodyMedium,
-            ),
             child: const Text('取消'),
           ),
           const SizedBox(width: AppSpacing.sm),
-          TextButton(
+          OutlinedButton(
             onPressed: _busy ? null : () => _save(connect: false),
-            style: TextButton.styleFrom(
-              foregroundColor: scheme.primary,
-              textStyle: theme.textTheme.bodyMedium,
-            ),
             child: const Text('保存'),
           ),
           const SizedBox(width: AppSpacing.sm),
           FilledButton(
             onPressed: _busy ? null : () => _save(connect: true),
+            style: FilledButton.styleFrom(
+              backgroundColor: scheme.onSurface,
+              foregroundColor: context.surfaces.canvas,
+            ),
             child: const Text('保存并连接'),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _HostRailTile extends StatelessWidget {
+  const _HostRailTile({
+    required this.host,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SshHost host;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    return NotemarkInteractive(
+      onTap: onTap,
+      builder: (BuildContext context, NotemarkInteractionState state) {
+        final Widget content = Row(
+          children: <Widget>[
+            LucideIcon(
+              'network',
+              size: 13,
+              color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Flexible(
+                        child: Text(
+                          host.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: selected
+                                ? scheme.onSurface
+                                : scheme.onSurfaceVariant,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      if (host.allowAiAccess)
+                        Padding(
+                          padding: const EdgeInsets.only(left: AppSpacing.xs),
+                          child: LucideIcon(
+                            'bot',
+                            size: 11,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    '${host.target}:${host.port}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontFamily: NotemarkTheme.monoFont,
+                      fontFamilyFallback: NotemarkTheme.monoFallback,
+                      fontFeatures: const <FontFeature>[
+                        FontFeature.tabularFigures(),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+        const EdgeInsets tilePadding = EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs + 2,
+        );
+        return Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.sm,
+            vertical: 1,
+          ),
+          child: selected
+              ? NotemarkLiquidGlass(
+                  radius: AppRadius.sm,
+                  elevation: NotemarkGlassElevation.row,
+                  blur: false,
+                  intensity: 0.92 + state.hover * 0.18,
+                  padding: tilePadding,
+                  child: content,
+                )
+              : Container(
+                  padding: tilePadding,
+                  decoration: AppSelectionStyle.rowDecoration(
+                    context,
+                    selected: false,
+                    hovered: state.hover > 0,
+                    radius: AppRadius.sm,
+                  ),
+                  child: content,
+                ),
+        );
+      },
     );
   }
 }

@@ -344,7 +344,10 @@ END''');
 
     final NotemarkDatabase upgraded = NotemarkDatabase.openSpace(path);
     addTearDown(upgraded.close);
-    expect(upgraded.select('PRAGMA user_version').single.columnAt(0), 8);
+    expect(
+      upgraded.select('PRAGMA user_version').single.columnAt(0),
+      NotemarkDatabase.spaceSchemaVersion,
+    );
     upgraded.execute(
       "INSERT INTO todo_rows(id,project_id,title,created_ms,updated_ms) VALUES ('t1','default','A',1,1)",
     );

@@ -21,6 +21,8 @@ export 'src/space/space_descriptor.dart';
 export 'src/space/space_registry.dart';
 export 'src/space/notemark_ai_paths.dart';
 export 'src/space/notemark_v2_paths.dart';
+export 'src/sync/sync_models.dart';
+export 'src/sync/sync_ports.dart';
 
 export 'src/workbench/workbench_layout.dart';
 export 'src/workbench/workbench_session.dart';

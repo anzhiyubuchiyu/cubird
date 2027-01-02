@@ -16,30 +16,33 @@ import 'tokens.dart';
 /// 列表行与可被选区覆盖的容器块都从这里取值，避免各页面各写一套不透明度
 /// 而再次分叉。
 abstract final class AppSelectionStyle {
-  /// 选中行底色。
+  /// 选中行底色：静谧中性微抬，不染主题色。
   static Color rowBackground(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool dark = scheme.brightness == Brightness.dark;
-    return scheme.primary.withValues(alpha: dark ? 0.22 : 0.13);
+    return scheme.onSurface.withValues(alpha: dark ? 0.085 : 0.06);
   }
 
-  /// 选中行描边：把选中项的边界画出来，深浅主题都保持可见。
+  /// 选中行描边：极弱中性发丝边，深浅主题都保持克制可见。
   static Color rowBorder(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool dark = scheme.brightness == Brightness.dark;
-    return scheme.primary.withValues(alpha: dark ? 0.45 : 0.32);
+    return scheme.onSurface.withValues(alpha: dark ? 0.11 : 0.09);
   }
 
-  /// 悬停底色：中性提亮，不与选中的品牌色混淆。
+  /// 悬停底色：比选中态更轻的中性提亮。
   static Color hoverBackground(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool dark = scheme.brightness == Brightness.dark;
-    return scheme.onSurface.withValues(alpha: dark ? 0.06 : 0.04);
+    return scheme.onSurface.withValues(alpha: dark ? 0.045 : 0.03);
   }
 
-  /// 左侧墨条色。
-  static Color indicator(BuildContext context) =>
-      Theme.of(context).colorScheme.primary;
+  /// 左侧墨条色：收敛为低对比中性色。
+  static Color indicator(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool dark = scheme.brightness == Brightness.dark;
+    return scheme.onSurface.withValues(alpha: dark ? 0.45 : 0.35);
+  }
 
   /// 文字选区色：与 `TextField` 原生选区取同一个来源。
   ///
@@ -51,13 +54,14 @@ abstract final class AppSelectionStyle {
         theme.colorScheme.primary.withValues(alpha: 0.22);
   }
 
-  /// 行容器装饰：描边宽度恒定为 1，悬停与选中之间切换不改变布局尺寸。
+  /// 行容器装饰：描边宽度恒定为 1，选中态附加克制的 3D 悬浮投影。
   static BoxDecoration rowDecoration(
     BuildContext context, {
     required bool selected,
     required bool hovered,
     double radius = AppRadius.md,
   }) {
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
     return BoxDecoration(
       color: selected
           ? rowBackground(context)
@@ -66,6 +70,21 @@ abstract final class AppSelectionStyle {
         color: selected ? rowBorder(context) : Colors.transparent,
       ),
       borderRadius: BorderRadius.circular(radius),
+      boxShadow: selected
+          ? <BoxShadow>[
+              BoxShadow(
+                color: Colors.black.withValues(alpha: dark ? 0.34 : 0.08),
+                blurRadius: dark ? 10 : 8,
+                offset: const Offset(0, 3),
+                spreadRadius: -2,
+              ),
+              BoxShadow(
+                color: Colors.black.withValues(alpha: dark ? 0.22 : 0.04),
+                blurRadius: 2.5,
+                offset: const Offset(0, 1),
+              ),
+            ]
+          : null,
     );
   }
 

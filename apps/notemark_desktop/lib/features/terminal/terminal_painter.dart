@@ -548,6 +548,7 @@ class _OverlayPainter extends CustomPainter {
     required this.ime,
     required this.style,
     required this.highlight,
+    required this.selectionColor,
   });
 
   final _GlyphCache cache;
@@ -557,6 +558,7 @@ class _OverlayPainter extends CustomPainter {
   final _Preedit? ime;
   final TerminalCursorStyle style;
   final Color highlight;
+  final Color selectionColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -565,7 +567,7 @@ class _OverlayPainter extends CustomPainter {
     final paint = Paint();
     final range = selection;
     if (range != null) {
-      paint.color = highlight.withValues(alpha: 0.24);
+      paint.color = selectionColor;
       for (
         int row = math.max(range.start.row, (scroll / h).floor());
         row <= range.end.row && row * h - scroll < size.height;
@@ -590,7 +592,7 @@ class _OverlayPainter extends CustomPainter {
         canvas.drawRect(
           Rect.fromLTWH(0, caret.top, size.width, h),
           paint
-            ..color = Color.alphaBlend(highlight.withValues(alpha: 0.12), base),
+            ..color = Color.alphaBlend(highlight.withValues(alpha: 0.14), base),
         );
       }
       final style = cache.style.copyWith(
@@ -603,23 +605,23 @@ class _OverlayPainter extends CustomPainter {
           rect,
           paint
             ..color = selected
-                ? Color.alphaBlend(highlight.withValues(alpha: 0.32), base)
+                ? Color.alphaBlend(highlight.withValues(alpha: 0.34), base)
                 : base,
         );
         cache.paint(canvas, glyph, style, rect);
       }
       canvas.drawRect(
-        Rect.fromLTWH(caret.left, caret.top, 1.6, h),
-        paint..color = fg,
+        Rect.fromLTWH(caret.left, caret.top, 2, h),
+        paint..color = highlight,
       );
     } else if (cursor case final rect?) {
       final shape = style.shape;
       paint.color = shape == TerminalCursorShape.block
-          ? fg.withValues(alpha: 0.46)
+          ? fg.withValues(alpha: 0.44)
           : fg;
       canvas.drawRect(switch (shape) {
         TerminalCursorShape.block => rect,
-        TerminalCursorShape.bar => Rect.fromLTWH(rect.left, rect.top, 1.6, h),
+        TerminalCursorShape.bar => Rect.fromLTWH(rect.left, rect.top, 2, h),
         TerminalCursorShape.underline => Rect.fromLTWH(
           rect.left,
           rect.bottom - 2,
@@ -638,5 +640,6 @@ class _OverlayPainter extends CustomPainter {
       cursor != old.cursor ||
       ime != old.ime ||
       style != old.style ||
-      highlight != old.highlight;
+      highlight != old.highlight ||
+      selectionColor != old.selectionColor;
 }

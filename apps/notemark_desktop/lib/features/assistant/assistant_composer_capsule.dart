@@ -130,11 +130,10 @@ class _AssistantComposerCapsuleState extends State<AssistantComposerCapsule>
     final bool isLight = theme.brightness == Brightness.light;
     final base = !isLight
         ? Color.alphaBlend(
-            scheme.onSurface.withValues(alpha: 0.055),
-            context.surfaces.raised,
+            scheme.onSurface.withValues(alpha: 0.045),
+            context.surfaces.canvas,
           )
         : context.surfaces.raised;
-    final radius = BorderRadius.circular(AppRadius.xl);
     final input = AssistantComposerInput(
       // 稳定身份：附件条件插入/移除或加载期密集 setState 时，避免输入框
       // 被同位置的其他子树替换而 dispose，保住焦点与输入法组字状态。
@@ -220,70 +219,80 @@ class _AssistantComposerCapsuleState extends State<AssistantComposerCapsule>
         child: AnimatedBuilder(
           animation: _surface,
           builder: (BuildContext context, Widget? child) {
-            final highlight = widget.dragging ? 1.0 : _focus.value;
-            final color = Color.alphaBlend(
-              scheme.primary.withValues(alpha: highlight * 0.016),
-              base,
-            );
-            return Container(
-              key: const ValueKey<String>('assistant-composer-capsule'),
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: radius,
-                border: Border.all(
-                  color: scheme.onSurface.withValues(
-                    alpha: (isLight ? 0.08 : 0.07) + _hover.value * 0.05,
+            final double highlight = widget.dragging ? 1.0 : _focus.value;
+            final double glassIntensity =
+                0.85 + _hover.value * 0.18 + highlight * 0.28;
+            return NotemarkLiquidGlass(
+              radius: AppRadius.lg,
+              elevation: NotemarkGlassElevation.floating,
+              intensity: glassIntensity,
+              blur: true,
+              blurSigma: 22,
+              baseColor: widget.dragging
+                  ? Color.alphaBlend(
+                      scheme.primary.withValues(alpha: 0.08),
+                      base,
+                    )
+                  : base,
+              child: Container(
+                key: const ValueKey<String>('assistant-composer-capsule'),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  color: (isLight ? scheme.onSurface : Colors.white).withValues(
+                    alpha:
+                        (isLight ? 0.0 : 0.01) +
+                        (isLight ? 0.025 : 0.035) * highlight,
                   ),
                 ),
-              ),
-              // 固定前景层，避免聚焦动画在按下和松开之间重建编辑器、断开输入法。
-              foregroundDecoration: BoxDecoration(
-                borderRadius: radius,
-                border: highlight == 0
-                    ? null
-                    : Border.all(
-                        color: scheme.primary.withValues(
-                          alpha: highlight * 0.68,
-                        ),
-                      ),
-              ),
-              child: Stack(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-                    child: child,
-                  ),
-                  if (widget.dragging)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: ColoredBox(
-                          color: Color.alphaBlend(
-                            scheme.primary.withValues(alpha: 0.07),
-                            base,
+                foregroundDecoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  border: highlight > 0.01
+                      ? Border.all(
+                          color: scheme.onSurface.withValues(
+                            alpha: (isLight ? 0.14 : 0.22) * highlight,
                           ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              LucideIcon(
-                                'upload',
-                                size: 18,
-                                color: scheme.primary,
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                              Flexible(
-                                child: Text(
-                                  '松开以添加附件',
-                                  style: Theme.of(context).textTheme.bodyMedium
-                                      ?.copyWith(color: scheme.primary),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                        )
+                      : null,
+                ),
+                child: Stack(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+                      child: child,
                     ),
-                ],
+                    if (widget.dragging)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: ColoredBox(
+                            color: Color.alphaBlend(
+                              scheme.primary.withValues(alpha: 0.07),
+                              base,
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                LucideIcon(
+                                  'upload',
+                                  size: 18,
+                                  color: scheme.primary,
+                                ),
+                                const SizedBox(width: AppSpacing.sm),
+                                Flexible(
+                                  child: Text(
+                                    '松开以添加附件',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(color: scheme.primary),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             );
           },
@@ -396,11 +405,11 @@ class AssistantComposerPrimaryButton extends StatelessWidget {
     final ColorScheme scheme = theme.colorScheme;
     final Color background = danger
         ? scheme.error
-        : (filled ? scheme.primary : Colors.transparent);
+        : (filled ? scheme.onSurface : Colors.transparent);
     final Color foreground = danger
         ? scheme.onError
         : (filled
-              ? scheme.onPrimary
+              ? context.surfaces.canvas
               : scheme.onSurfaceVariant.withValues(alpha: 0.55));
     final Color hover = danger || filled
         ? foreground.withValues(alpha: 0.12)
@@ -420,6 +429,19 @@ class AssistantComposerPrimaryButton extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: background,
                   shape: BoxShape.circle,
+                  boxShadow: (filled || danger)
+                      ? <BoxShadow>[
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: theme.brightness == Brightness.dark
+                                  ? 0.45
+                                  : 0.16,
+                            ),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ]
+                      : null,
                 ),
                 child: Material(
                   color: Colors.transparent,

@@ -43,6 +43,9 @@ enum TerminalOrigin {
   final String label;
 }
 
+/// 外部 MCP 客户端会话的固定归属空间标识；与真实工作空间隔离。
+const String externalTerminalOwnerSpaceId = 'external';
+
 /// 会话结束原因；通知模型时据此区分「自然退出」「被用户关闭」「AGENT 自己关闭」
 /// 与「空闲超时回收」。
 enum TerminalEndReason {
@@ -95,6 +98,7 @@ class TerminalSessionEnded {
   /// 启动失败已经作为工具结果同步返回给模型，再唤醒一轮只会重复同一条信息。
   bool get notifiesOwner =>
       origin == TerminalOrigin.agent &&
+      ownerSpaceId != externalTerminalOwnerSpaceId &&
       ownerConversationId.isNotEmpty &&
       reason != TerminalEndReason.closedByAgent &&
       reason != TerminalEndReason.failed;
@@ -118,6 +122,7 @@ class TerminalSession extends ChangeNotifier {
     this.origin = TerminalOrigin.user,
     this.ownerSpaceId = '',
     this.ownerConversationId = '',
+    this.externalClientName = '',
     this.lifecycle = const TerminalLifecyclePolicy(),
     this.reconnect = const TerminalReconnectPolicy(),
     this.backendStarter,
@@ -151,6 +156,9 @@ class TerminalSession extends ChangeNotifier {
   /// 发起「后台终端」的空间与会话；人手动打开的会话为空。
   String ownerSpaceId;
   String ownerConversationId;
+
+  /// 外部 MCP 客户端名称；仅外部会话非空，用于终端列表来源标签。
+  final String externalClientName;
 
   /// 会话创建时刻与结束时刻（毫秒）。
   final int startedAtMs;

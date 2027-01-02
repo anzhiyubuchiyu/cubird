@@ -14,11 +14,13 @@ import '../../infrastructure/custom_font_service.dart';
 import '../assistant/assistant_service.dart';
 import '../library/theme_library.dart';
 import '../shell/desktop_destination_menu.dart';
+import '../sync/sync_settings_panel.dart';
 import 'ai_settings_page.dart';
 import 'codebase_index_panel.dart';
+import 'remote_mcp_settings_panel.dart';
 
 /// 设置分区。
-enum SettingsSection { appearance, editor, ai, window, data }
+enum SettingsSection { appearance, editor, ai, sync, window, remote, data }
 
 /// 打开设置模态：顶部标题与关闭按钮，左侧分组索引，右侧当前分区。
 ///
@@ -152,7 +154,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           NotemarkPageHeader(
             title: '设置',
             eyebrow: '系统',
-            description: '外观、编辑器与应用数据。设置保存在本机数据目录，不上传。',
+            description: '外观、编辑器、AI 与外部访问。设置保存在本机数据目录，不上传。',
             actions: <Widget>[
               const DesktopDestinationMenu(
                 parentRoute: AppRoutes.settings,
@@ -302,6 +304,25 @@ const List<_SectionMeta> _sectionMeta = <_SectionMeta>[
     ],
   ),
   (
+    value: SettingsSection.sync,
+    group: '偏好设置',
+    label: '同步',
+    hint: '设备与服务',
+    icon: LucideIcon('cloud-sync'),
+    tone: AppTone.gray,
+    keywords: <String>[
+      '同步',
+      '实时',
+      '手动',
+      'S3',
+      'R2',
+      'WebDAV',
+      '坚果云',
+      'SFTP',
+      '备份',
+    ],
+  ),
+  (
     value: SettingsSection.window,
     group: '偏好设置',
     label: '窗口与通知',
@@ -309,6 +330,15 @@ const List<_SectionMeta> _sectionMeta = <_SectionMeta>[
     icon: LucideIcon('bell'),
     tone: AppTone.gray,
     keywords: <String>['窗口', '通知', '托盘', '关闭', '提醒'],
+  ),
+  (
+    value: SettingsSection.remote,
+    group: '偏好设置',
+    label: '外部访问',
+    hint: 'MCP 服务',
+    icon: LucideIcon('network'),
+    tone: AppTone.gray,
+    keywords: <String>['外部访问', 'MCP', '远程', 'SSH', 'SFTP', 'Token', '客户端'],
   ),
   (
     value: SettingsSection.data,
@@ -614,6 +644,53 @@ class _RailItemState extends State<_RailItem> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
+    final Widget rowBody = Row(
+      children: <Widget>[
+        NotemarkIconTile(icon: widget.icon, tone: widget.tone, size: 26),
+        const SizedBox(width: AppSpacing.sm + 2),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              // 标题颜色按选中态插值，与全应用静谧中性液态玻璃选中语言一致。
+              TweenAnimationBuilder<Color?>(
+                tween: ColorTween(
+                  end: widget.selected
+                      ? scheme.onSurface
+                      : scheme.onSurface.withValues(alpha: 0.88),
+                ),
+                duration: AppMotion.of(context, AppDuration.fast),
+                curve: AppDuration.easeStandard,
+                builder: (BuildContext context, Color? color, Widget? _) =>
+                    Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: AppTextSize.body - 0.5,
+                        fontWeight: widget.selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: color,
+                      ),
+                    ),
+              ),
+              const SizedBox(height: 1),
+              Text(
+                widget.hint,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: AppTextSize.footnote,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovering = true),
@@ -621,80 +698,35 @@ class _RailItemState extends State<_RailItem> {
       child: GestureDetector(
         onTap: widget.onTap,
         behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: AppMotion.of(context, AppDuration.fast),
-          curve: AppDuration.easeStandard,
-          margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm + 2,
-            vertical: AppSpacing.sm + 2,
-          ),
-          decoration: AppSelectionStyle.rowDecoration(
-            context,
-            selected: widget.selected,
-            hovered: _hovering,
-            radius: AppRadius.sm,
-          ),
-          child: Row(
-            children: <Widget>[
-              // 选中指示条：高度随选中态伸缩，横向占位固定，行宽不跳。
-              AnimatedContainer(
-                duration: AppMotion.of(context, AppDuration.fast),
-                curve: AppDuration.easeStandard,
-                width: 3,
-                height: widget.selected ? 26 : 0,
-                decoration: BoxDecoration(
-                  color: AppSelectionStyle.indicator(context),
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+          child: widget.selected
+              ? NotemarkLiquidGlass(
+                  radius: AppRadius.sm + 2,
+                  elevation: NotemarkGlassElevation.row,
+                  intensity: _hovering ? 1.08 : 0.96,
+                  blur: false,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm + 4,
+                    vertical: AppSpacing.sm + 2,
+                  ),
+                  child: rowBody,
+                )
+              : AnimatedContainer(
+                  duration: AppMotion.of(context, AppDuration.fast),
+                  curve: AppDuration.easeStandard,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm + 4,
+                    vertical: AppSpacing.sm + 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _hovering
+                        ? AppSelectionStyle.hoverBackground(context)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(AppRadius.sm + 2),
+                  ),
+                  child: rowBody,
                 ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              NotemarkIconTile(icon: widget.icon, tone: widget.tone, size: 26),
-              const SizedBox(width: AppSpacing.sm + 2),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    // 标题颜色按选中态插值，切换分区时不会瞬切成强调色。
-                    TweenAnimationBuilder<Color?>(
-                      tween: ColorTween(
-                        end: widget.selected
-                            ? scheme.primary
-                            : scheme.onSurface,
-                      ),
-                      duration: AppMotion.of(context, AppDuration.fast),
-                      curve: AppDuration.easeStandard,
-                      builder:
-                          (BuildContext context, Color? color, Widget? _) =>
-                              Text(
-                                widget.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontSize: AppTextSize.body - 0.5,
-                                  fontWeight: widget.selected
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  color: color,
-                                ),
-                              ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      widget.hint,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontSize: AppTextSize.footnote,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -773,7 +805,9 @@ class _SettingsBody extends ConsumerWidget {
                   SettingsSection.appearance => _appearance(context, ref),
                   SettingsSection.editor => _editor(context, ref),
                   SettingsSection.ai => const SizedBox.shrink(),
+                  SettingsSection.sync => const SyncSettingsPanel(),
                   SettingsSection.window => _window(context, ref),
+                  SettingsSection.remote => const RemoteMcpSettingsPanel(),
                   SettingsSection.data => _data(context),
                 },
               ],
@@ -821,9 +855,7 @@ class _SettingsBody extends ConsumerWidget {
             onChanged: (bool value) {
               ref
                   .read(appSettingsProvider.notifier)
-                  .setSaveMode(
-                    value ? SaveMode.onPageSwitch : SaveMode.manual,
-                  );
+                  .setSaveMode(value ? SaveMode.onPageSwitch : SaveMode.manual);
             },
           ),
         ),
@@ -1039,9 +1071,8 @@ class _SectionHint extends StatelessWidget {
       padding: const EdgeInsets.only(top: 2),
       child: Text(
         text,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),
     );
   }
@@ -1217,10 +1248,22 @@ class _ThemePreview extends StatelessWidget {
     final brightness = dark ? Brightness.dark : Brightness.light;
     Color resolve(String key, Color fallback) =>
         profile?.color(brightness, key, fallback) ?? fallback;
-    final background = resolve('chrome', dark ? AppPalette.darkChrome : AppPalette.lightChrome);
-    final surface = resolve('surface', dark ? AppPalette.darkRaised : AppPalette.lightRaised);
-    final line = resolve('border', dark ? AppPalette.darkLine : AppPalette.lightLine);
-    final bar = resolve('brand', dark ? AppPalette.darkAccent : AppPalette.lightAccent);
+    final background = resolve(
+      'chrome',
+      dark ? AppPalette.darkChrome : AppPalette.lightChrome,
+    );
+    final surface = resolve(
+      'surface',
+      dark ? AppPalette.darkRaised : AppPalette.lightRaised,
+    );
+    final line = resolve(
+      'border',
+      dark ? AppPalette.darkLine : AppPalette.lightLine,
+    );
+    final bar = resolve(
+      'brand',
+      dark ? AppPalette.darkAccent : AppPalette.lightAccent,
+    );
     return SizedBox(
       width: 46,
       height: 34,
